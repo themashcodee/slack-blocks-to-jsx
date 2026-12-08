@@ -2193,3 +2193,35 @@ test("a confirm dialog in an iframe does not disarm the parent page's dialog", a
   assert.ok(document.activeElement === parent_deny);
   await act(async () => root.unmount());
 });
+
+test("users_select popups: one preview's trigger closes another's, a press on an option keeps it open", async () => {
+  const blocks = (id) => [
+    {
+      type: "actions",
+      block_id: id,
+      elements: [{ type: "users_select", action_id: id, people: [{ id: "U1", name: "Alice" }] }],
+    },
+  ];
+  const a = await mount(Message, messageProps(blocks("ua")));
+  const b = await mount(Message, messageProps(blocks("ub")));
+  const press = (el) =>
+    act(async () => {
+      el.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }));
+      el.click();
+    });
+  const popup = (c) => c.querySelector("#static_select_popup");
+  const trigger = (c) => c.querySelector("#static_select_dropdown_button");
+
+  await press(trigger(a.container));
+  assert.ok(popup(a.container), "A opens");
+  // pressing on the option's own name (not the button itself) must not close A first
+  const name = [...popup(a.container).querySelectorAll("div")].find((d) => d.textContent === "Alice");
+  await act(async () => {
+    name.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }));
+  });
+  assert.ok(popup(a.container), "a press inside A keeps it open");
+
+  await press(trigger(b.container));
+  assert.ok(popup(b.container), "B opens");
+  assert.ok(popup(a.container) === null, "B's trigger is outside A");
+});
