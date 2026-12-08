@@ -31,7 +31,9 @@ export const PlaintTextInput = (props: TextObjectProps) => {
       onChange(e.target.value),
     minLength: min_length,
     maxLength: max_length,
-    "aria-label": props.label ?? placeholder?.text ?? "Write something",
+    // Slack survey context fields use a blank label (" ") and put the prompt in the placeholder,
+    // which is a visual overlay here, not a native placeholder: name the field from it.
+    "aria-label": props.label?.trim() || placeholder?.text.trim() || "Write something",
   };
 
   return (
@@ -66,8 +68,11 @@ export const PlaintTextInput = (props: TextObjectProps) => {
           {...field_props}
           // Enter dispatches nothing here (onAction already reports every change), and it must
           // not implicitly submit a <form> the host renders the preview in.
+          // An IME uses Enter to commit its composition; leave that alone.
           onKeyDown={(e) => {
-            if (e.key === "Enter") e.preventDefault();
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+            }
           }}
           type="text"
           className="w-full py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"

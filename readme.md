@@ -390,9 +390,11 @@ type BlockAction = {
 | `checkboxes`          | box toggled (after confirm)    | `selected_options` (after change) |
 | `plain_text_input`    | every change                   | `value`                           |
 
-An element with a `confirm` object changes nothing and reports nothing until the user confirms; cancelling keeps the previous selection. `hooks` is read on every render: replace or remove `onAction` and the next interaction uses the new value (or none).
+An element with a `confirm` object changes nothing and reports nothing until the user confirms; cancelling keeps the previous selection. `hooks` is read on every render: replace or remove `onAction` and the next interaction uses the new value (or none), including a confirm dialog that is already open. If you rebuild the blocks while a dialog is open, the choice is applied against the new definition: it is dropped without a report when its option is gone or a lowered `max_selected_items` no longer allows it, and the dialog closes when you remove `confirm` or change the element's `initial_*` value (or a button's `url`).
 
-`plain_text_input` has no Enter action. The "Please 'enter' to submit" line under an input with `dispatch_action` is Slack's visual hint only; Enter in a single-line input does nothing (it never submits a surrounding `<form>`), and `onAction` still reports every change.
+`plain_text_input` has no Enter action. The "Please 'enter' to submit" line under an input with `dispatch_action` is Slack's visual hint only; Enter in a single-line input (or a select's search field) does nothing (it never submits a surrounding `<form>`; an IME's composition Enter is left alone), and `onAction` still reports every change.
+
+Text inputs and selects are named by their input block's label, or by their placeholder when the label is blank (Slack surveys often use `" "` as the label).
 
 ```tsx
 const [answers, setAnswers] = useState<Record<string, BlockAction>>({});
@@ -810,7 +812,7 @@ Yes, the library uses Tailwind internally. You can extend or override styles usi
 
 ### What React versions are supported?
 
-React 17, 18, and 19 are all supported.
+React 17, 18, and 19 are all supported. On React 17 (no `useId`), radio buttons get their native group name right after mount rather than in the server markup, so server-rendered and hydrated markup match.
 
 ### How do I handle interactive elements like buttons?
 

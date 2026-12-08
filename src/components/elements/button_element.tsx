@@ -1,9 +1,8 @@
-import { useState } from "react";
 import type { ButtonElement as ButtonElementType } from "../../types";
 import { useGlobalData } from "../../store";
 import { merge_classes } from "../../utils";
 import { TextObject } from "../composition_objects";
-import { ConfirmDialog } from "../composition_objects/confirm_dialog";
+import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: ButtonElementType;
@@ -12,7 +11,6 @@ type TextObjectProps = {
 
 export const ButtonElement = (props: TextObjectProps) => {
   const { text, action_id, url, value, style, accessibility_label, confirm } = props.data;
-  const [showConfirm, setShowConfirm] = useState(false);
   const { hooks, urlTransform } = useGlobalData();
 
   // With onAction the host owns navigation: report the url, never open it.
@@ -32,22 +30,8 @@ export const ButtonElement = (props: TextObjectProps) => {
     if (safe_url) window.open(safe_url, "_blank", "noopener,noreferrer");
   };
 
-  const handleClick = () => {
-    if (confirm) {
-      setShowConfirm(true);
-    } else {
-      activate();
-    }
-  };
-
-  const handleConfirm = () => {
-    setShowConfirm(false);
-    activate();
-  };
-
-  const handleCancel = () => {
-    setShowConfirm(false);
-  };
+  // A changed url cancels a pending confirm: the user never agreed to the new target.
+  const [ask, confirm_dialog] = useConfirm(confirm, activate, `${action_id}|${url}`);
 
   return (
     <>
@@ -64,14 +48,12 @@ export const ButtonElement = (props: TextObjectProps) => {
               ? "bg-red-primary text-white-primary"
               : "border-black-primary.3 text-black-primary dark:border-dark-border dark:text-dark-text-primary",
         ])}
-        onClick={handleClick}
+        onClick={() => ask(undefined)}
       >
         <TextObject data={text} />
       </button>
 
-      {showConfirm && confirm && (
-        <ConfirmDialog data={confirm} onConfirm={handleConfirm} onCancel={handleCancel} />
-      )}
+      {confirm_dialog}
     </>
   );
 };

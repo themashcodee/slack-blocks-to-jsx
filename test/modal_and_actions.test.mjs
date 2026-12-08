@@ -638,61 +638,102 @@ test("multi_static_select drops picks whose option vanished or that exceed max_s
   );
 });
 
-test("static and multi selects are keyboard operable and named", async () => {
+test("static and multi selects are keyboard operable, named and keep focus", async () => {
   const actions = [];
   const blocks = [
     input("s", { type: "static_select", action_id: "team", options: [opt("x"), opt("y")] }),
     input("m", { type: "multi_static_select", action_id: "days", options: [opt("mon")] }),
   ];
-  const { container } = await mount(
-    Message,
-    messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }),
+  const form = document.createElement("form");
+  document.body.appendChild(form);
+  const container = document.createElement("div");
+  form.appendChild(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      React.createElement(
+        Message,
+        messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }),
+      ),
+    ),
   );
-  const key = (el, k) =>
-    act(async () => {
-      el.dispatchEvent(
-        new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }),
-      );
+  const key = async (el, k, init = {}) => {
+    const event = new window.KeyboardEvent("keydown", {
+      key: k,
+      bubbles: true,
+      cancelable: true,
+      ...init,
     });
+    await act(async () => el.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  // A browser turns Enter/Space on a focused <button> into a click (happy-dom does not).
+  const press = async (el) => {
+    el.focus();
+    await click(el);
+  };
 
   const select = container.querySelector("#team");
   const trigger = select.querySelector("#static_select_dropdown_button");
+  const search = select.querySelector('input[type="text"]');
   assert.equal(trigger.getAttribute("aria-label"), "Label s");
   assert.equal(trigger.getAttribute("aria-expanded"), "false");
-  assert.notEqual(select.querySelector('input[type="text"]').getAttribute("tabindex"), "-1");
+  assert.equal(trigger.hasAttribute("aria-haspopup"), false);
+  assert.notEqual(search.getAttribute("tabindex"), "-1");
 
-  await click(trigger); // Enter/Space on a <button> is a click
+  await press(trigger);
   assert.equal(trigger.getAttribute("aria-expanded"), "true");
-  const listbox = select.querySelector('[role="listbox"]');
-  assert.equal(listbox.getAttribute("aria-label"), "Label s");
-  const options = listbox.querySelectorAll('[role="option"]');
+  const popup = select.querySelector("#static_select_popup");
+  assert.equal(popup.getAttribute("aria-label"), "Label s");
+  // plain buttons, no listbox promising arrow-key navigation
+  assert.equal(select.querySelector('[role="listbox"], [role="option"]'), null);
+  const options = popup.querySelectorAll("button");
   assert.equal(options.length, 2);
   // the open list follows the trigger in tab order
   assert.ok(trigger.compareDocumentPosition(options[0]) & window.Node.DOCUMENT_POSITION_FOLLOWING);
-  await key(options[1], "Enter");
-  assert.equal(select.querySelector('[role="listbox"]'), null);
-  assert.match(select.textContent, /Option y/);
 
-  await click(trigger);
+  // choosing closes the list and hands focus back to the trigger, not the body
+  await press(options[1]);
+  assert.equal(select.querySelector("#static_select_popup"), null);
+  assert.match(select.textContent, /Option y/);
+  assert.equal(document.activeElement, trigger);
+
+  await press(trigger);
   assert.equal(
-    select.querySelector('[role="option"][aria-selected="true"]').textContent,
+    select.querySelector('#static_select_popup [aria-current="true"]').textContent,
     "Option y",
   );
-  await key(select.querySelectorAll('[role="option"]')[0], " ");
+  await press(select.querySelectorAll("#static_select_popup button")[0]);
   assert.match(select.textContent, /Option x/);
+  assert.equal(document.activeElement, trigger);
 
-  // Escape closes
-  await click(trigger);
-  await key(select.querySelector('[role="option"]'), "Escape");
-  assert.equal(select.querySelector('[role="listbox"]'), null);
+  // Escape from inside the list closes it and keeps focus on the trigger
+  await press(trigger);
+  const first = select.querySelector("#static_select_popup button");
+  first.focus();
+  await key(first, "Escape");
+  assert.equal(select.querySelector("#static_select_popup"), null);
+  assert.equal(document.activeElement, trigger);
+
+  // Enter in the search field never submits the host form, but an IME commit is left alone
+  assert.equal(await key(search, "Enter"), true);
+  assert.equal(await key(search, "Enter", { isComposing: true }), false);
 
   const multi = container.querySelector("#days");
   const multi_trigger = multi.querySelector("#static_select_dropdown_button");
   assert.equal(multi_trigger.getAttribute("aria-label"), "Label m");
-  await click(multi_trigger);
+  assert.equal(multi_trigger.hasAttribute("aria-haspopup"), false);
+  await press(multi_trigger);
   assert.equal(multi_trigger.getAttribute("aria-expanded"), "true");
-  await key(multi.querySelector('[role="group"] input'), "Enter");
+  const box = multi.querySelector('[role="group"] input');
+  box.focus();
+  await key(box, "Enter");
   assert.match(multi.textContent, /1 selected/);
+  assert.equal(document.activeElement, box);
+  await key(box, "Escape");
+  assert.equal(multi.querySelector("#static_select_popup"), null);
+  assert.equal(document.activeElement, multi_trigger);
+  assert.equal(await key(multi.querySelector('input[type="text"]'), "Enter"), true);
 
   assert.deepEqual(
     actions.map((a) => a.action_id),
@@ -798,4 +839,200 @@ test("Enter in a single-line plain_text_input does not submit a host form", asyn
   assert.deepEqual(actions, [
     { type: "plain_text_input", block_id: "t", action_id: "p", value: "hi" },
   ]);
+});
+
+// ---- review round 2 ---------------------------------------------------------------------
+
+const yes = (container) => click(buttonByText(container, "Yes"));
+const dialogOpen = (container) => !!container.querySelector(".slack_blocks_to_jsx__confirm_dialog");
+
+test("a pending confirm uses the hooks current at confirm time and dies with its confirm", async () => {
+  const calls = [];
+  const handler = (name) => (a) => calls.push([name, a.action_id]);
+  const blocks = (with_confirm = true) => [
+    input("r", {
+      type: "radio_buttons",
+      action_id: "mood",
+      options: [opt("1"), opt("2")],
+      ...(with_confirm ? { confirm: confirmObject } : {}),
+    }),
+    input("m", {
+      type: "multi_static_select",
+      action_id: "days",
+      options: [opt("mon"), opt("tue")],
+      ...(with_confirm ? { confirm: confirmObject } : {}),
+    }),
+  ];
+  const props = (onAction, with_confirm) =>
+    messageProps(blocks(with_confirm), onAction ? { hooks: { onAction } } : {});
+  const { container, rerender } = await mount(Message, props(handler("A")));
+  const radio = (i) => container.querySelectorAll("#mood input")[i];
+  const box = async (i) => {
+    if (!container.querySelector("#days #static_select_popup"))
+      await click(container.querySelector("#days #static_select_dropdown_button"));
+    return container.querySelectorAll("#days #static_select_popup input")[i];
+  };
+
+  // A -> B while the dialog is open
+  await click(radio(1));
+  await rerender(props(handler("B")));
+  await yes(container);
+  await click(await box(0));
+  await rerender(props(handler("B2")));
+  await yes(container);
+
+  // A -> no hooks while the dialog is open: the choice applies, nothing is reported
+  await rerender(props(handler("C")));
+  await click(radio(0));
+  await rerender(props(undefined));
+  await yes(container);
+  assert.equal(radio(0).checked, true);
+  await rerender(props(handler("D")));
+  await click(await box(1));
+  await rerender(props(undefined));
+  await yes(container);
+  assert.deepEqual(calls, [
+    ["B", "mood"],
+    ["B2", "days"],
+  ]);
+
+  // removing confirm drops the pending choice; restoring it does not bring the dialog back
+  await rerender(props(handler("E")));
+  await click(radio(1));
+  assert.equal(dialogOpen(container), true);
+  await rerender(props(handler("E"), false));
+  assert.equal(dialogOpen(container), false);
+  await rerender(props(handler("E")));
+  assert.equal(dialogOpen(container), false);
+  assert.equal(radio(0).checked, true);
+  assert.equal(calls.length, 2);
+});
+
+test("a pending confirm is dropped when the host removes the option or lowers the limit", async () => {
+  const actions = [];
+  const blocks = ({ options = ["1", "2"], max = 2, initial } = {}) => [
+    input("r", {
+      type: "radio_buttons",
+      action_id: "radio",
+      options: options.map(opt),
+      confirm: confirmObject,
+      ...(initial ? { initial_option: opt(initial) } : {}),
+    }),
+    input("c", {
+      type: "checkboxes",
+      action_id: "checks",
+      options: options.map(opt),
+      confirm: confirmObject,
+    }),
+    input("s", {
+      type: "static_select",
+      action_id: "single",
+      options: options.map(opt),
+      confirm: confirmObject,
+    }),
+    input("m", {
+      type: "multi_static_select",
+      action_id: "multi",
+      options: ["1", "2", "3"].map(opt),
+      max_selected_items: max,
+      confirm: confirmObject,
+    }),
+  ];
+  const props = (o) => messageProps(blocks(o), { hooks: { onAction: (a) => actions.push(a) } });
+  const { container, rerender } = await mount(Message, props());
+  const checked = (sel) => [...container.querySelectorAll(sel)].map((i) => i.checked);
+
+  // radio: option 2 removed while its confirm is open
+  await click(container.querySelectorAll("#radio input")[1]);
+  await rerender(props({ options: ["1"] }));
+  await yes(container);
+  assert.deepEqual(checked("#radio input"), [false]);
+  assert.deepEqual(actions, []);
+  await rerender(props());
+
+  // checkboxes: same
+  await click(container.querySelectorAll("#checks input")[1]);
+  await rerender(props({ options: ["1"] }));
+  await yes(container);
+  assert.deepEqual(checked("#checks input"), [false]);
+  assert.deepEqual(actions, []);
+  await rerender(props());
+
+  // static_select: same
+  await click(container.querySelector("#single #static_select_dropdown_button"));
+  await click(container.querySelectorAll("#single #static_select_popup button")[1]);
+  await rerender(props({ options: ["1"] }));
+  await yes(container);
+  assert.doesNotMatch(container.querySelector("#single").textContent, /Option 2/);
+  assert.deepEqual(actions, []);
+  await rerender(props());
+
+  // multi_static_select: the limit drops to 1 while a second pick waits for confirm
+  const multi = container.querySelector("#multi");
+  await click(multi.querySelector("#static_select_dropdown_button"));
+  await click(multi.querySelectorAll("#static_select_popup input")[0]);
+  await yes(container);
+  await click(multi.querySelectorAll("#static_select_popup input")[1]);
+  await rerender(props({ max: 1 }));
+  await yes(container);
+  assert.deepEqual(checked("#multi #static_select_popup input"), [true, false, false]);
+
+  // a new initial_option (the host's own change) cancels the pending choice outright
+  await click(container.querySelectorAll("#radio input")[1]);
+  await rerender(props({ initial: "1", max: 1 }));
+  assert.equal(dialogOpen(container), false);
+  assert.deepEqual(checked("#radio input"), [true, false]);
+
+  // only the one valid multi pick was ever reported
+  assert.deepEqual(actions, [
+    {
+      type: "multi_static_select",
+      block_id: "m",
+      action_id: "multi",
+      selected_options: [opt("1")],
+    },
+  ]);
+});
+
+test("a blank input label falls back to the placeholder as the accessible name", () => {
+  const blank = (element) => input("q", element, { label: text(" ") });
+  const out = render([
+    blank({ type: "plain_text_input", action_id: "why", placeholder: text("Why?") }),
+    blank({
+      type: "static_select",
+      action_id: "s",
+      placeholder: text("Pick a team"),
+      options: [opt("x")],
+    }),
+    blank({
+      type: "multi_static_select",
+      action_id: "m",
+      placeholder: text("Pick days"),
+      options: [opt("x")],
+    }),
+    blank({ type: "plain_text_input", action_id: "bare" }),
+  ]);
+  assert.match(out, /<input[^>]*aria-label="Why\?"/);
+  assert.match(out, /<button[^>]*aria-label="Pick a team"/);
+  assert.match(out, /<button[^>]*aria-label="Pick days"/);
+  assert.match(out, /<input[^>]*aria-label="Write something"/);
+  assert.doesNotMatch(out, /aria-label=" "/);
+});
+
+test("Enter that commits an IME composition is not blocked in a plain_text_input", async () => {
+  const { container } = await mount(Message, messageProps([textInput()]));
+  const field = container.querySelector("#p input");
+  const enter = (init) => {
+    const event = new window.KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => field.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  assert.equal(enter({ isComposing: true }), false);
+  assert.equal(enter({ keyCode: 229 }), false);
+  assert.equal(enter({}), true);
 });

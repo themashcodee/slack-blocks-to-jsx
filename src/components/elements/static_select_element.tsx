@@ -3,7 +3,7 @@ import type { StaticSelectElement as StaticSelectElementType } from "../../types
 import { useGlobalData } from "../../store";
 import { merge_classes, useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects/text_object";
-import { ConfirmDialog } from "../composition_objects/confirm_dialog";
+import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: StaticSelectElementType;
@@ -19,10 +19,9 @@ export const StaticSelectElement = (props: TextObjectProps) => {
   const [search, setSearch] = useState("");
   const initial_value = initial_option && "value" in initial_option ? initial_option.value : "";
   const [selected, setSelected] = useResettableState(initial_value, initial_value);
-  const [pendingValue, setPendingValue] = useState("");
-  const [showConfirm, setShowConfirm] = useState(false);
   const { hooks } = useGlobalData();
   const root_ref = useRef<HTMLDivElement>(null);
+  const trigger_ref = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     // Containment, not ids: a mousedown on an option's text used to close the popup before the
@@ -54,18 +53,25 @@ export const StaticSelectElement = (props: TextObjectProps) => {
 
   const selected_option = allOptions.find((option) => option.value === selected);
 
-  const name = props.label ?? placeholder?.text ?? "Pick an option";
+  // A blank label (Slack surveys use " ") is no accessible name; fall back to the placeholder.
+  const name = props.label?.trim() || placeholder?.text.trim() || "Pick an option";
 
   // The query is transient: closing or choosing clears it so the committed selection shows again.
-  const close = () => {
+  // `refocus` when the focused node (an option, Escape inside the popup, the confirm dialog) is
+  // about to unmount, so keyboard focus lands on the trigger instead of the document body.
+  const close = (refocus = false) => {
     setVisible(false);
     setSearch("");
+    if (refocus) trigger_ref.current?.focus();
   };
 
+  // Runs with the current render's options and hooks, also when a confirm is accepted later:
+  // an option the host removed meanwhile is dropped, not reported.
   const select = (value: string) => {
-    close();
-    setSelected(value);
+    close(true);
     const option = allOptions.find((o) => o.value === value);
+    if (!option) return;
+    setSelected(value);
     hooks.onAction?.({
       type: "static_select",
       block_id: props.block_id,
@@ -73,44 +79,20 @@ export const StaticSelectElement = (props: TextObjectProps) => {
       selected_option: option,
     });
   };
+  const [ask, confirm_dialog] = useConfirm(confirm, select, `${action_id}|${initial_value}`);
 
-  const handleSelectOption = (value: string) => {
-    if (confirm) {
-      setPendingValue(value);
-      setShowConfirm(true);
-    } else {
-      select(value);
-    }
-  };
-
-  const handleConfirm = () => {
-    setShowConfirm(false);
-    select(pendingValue);
-    setPendingValue("");
-  };
-
-  const handleCancel = () => {
-    setShowConfirm(false);
-    setPendingValue("");
-  };
-
+  // Native buttons: Tab moves between them, Enter/Space choose. No listbox role, since there is
+  // no arrow-key navigation to back it up.
   const renderOption = (option: (typeof allOptions)[number], key: string | number) => (
-    <div
+    <button
+      type="button"
       key={key}
-      role="option"
-      aria-selected={option.value === selected}
-      className="h-7 px-6 flex items-center select-none cursor-pointer hover:bg-blue-primary hover:text-white-primary dark:hover:bg-dark-link focus:bg-blue-primary focus:text-white-primary focus:outline-none"
-      tabIndex={0}
-      onClick={() => handleSelectOption(option.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          handleSelectOption(option.value);
-        }
-      }}
+      aria-current={option.value === selected ? "true" : undefined}
+      className="w-full text-left h-7 px-6 flex items-center select-none cursor-pointer hover:bg-blue-primary hover:text-white-primary dark:hover:bg-dark-link focus:bg-blue-primary focus:text-white-primary focus:outline-none"
+      onClick={() => ask(option.value)}
     >
       <TextObject data={option.text} />
-    </div>
+    </button>
   );
 
   return (
@@ -120,7 +102,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
         id={action_id}
         className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary"
         onKeyDown={(e) => {
-          if (e.key === "Escape") close();
+          if (e.key === "Escape") close(true);
         }}
       >
         <input
@@ -129,6 +111,12 @@ export const StaticSelectElement = (props: TextObjectProps) => {
           onChange={(e) => {
             setSearch(e.currentTarget.value);
             setVisible(true);
+          }}
+          onKeyDown={(e) => {
+            // Enter has no action here; never let it submit a host form (IME Enter excepted).
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+            }
           }}
           className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
           aria-label={`Search ${name}`}
@@ -159,8 +147,8 @@ export const StaticSelectElement = (props: TextObjectProps) => {
           type="button"
           className="absolute right-1 inset-y-0 flex justify-center items-center w-5 text-black-secondary dark:text-dark-text-secondary z-10"
           id="static_select_dropdown_button"
+          ref={trigger_ref}
           aria-label={name}
-          aria-haspopup="listbox"
           aria-expanded={visible}
           onClick={() => (visible ? close() : setVisible(true))}
         >
@@ -181,7 +169,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
           <div
             className="absolute top-[24px] -left-3 bg-white-secondary dark:bg-dark-bg-secondary border border-gray-primary dark:border-dark-border rounded-[6px] shadow-custom_shadow-1 w-[322px] max-w-[322px] max-h-[240px] overflow-auto py-3 z-20"
             id="static_select_popup"
-            role="listbox"
+            role="group"
             aria-label={name}
           >
             <div className="flex flex-col">
@@ -204,9 +192,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
         )}
       </div>
 
-      {showConfirm && confirm && (
-        <ConfirmDialog data={confirm} onConfirm={handleConfirm} onCancel={handleCancel} />
-      )}
+      {confirm_dialog}
     </>
   );
 };

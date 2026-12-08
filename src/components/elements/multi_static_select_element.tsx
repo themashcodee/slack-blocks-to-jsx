@@ -32,7 +32,7 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   const [search, setSearch] = useState("");
   const { hooks } = useGlobalData();
   const root_ref = useRef<HTMLDivElement>(null);
-  const [ask, confirm_dialog] = useConfirm(confirm);
+  const trigger_ref = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     // Containment, not ids: see static_select_element.tsx.
@@ -59,34 +59,47 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
     .slice(0, max_selected_items || undefined);
   if (selected.length !== stored.length) setSelected(selected);
 
-  const name = props.label ?? placeholder?.text ?? "Select options";
+  // A blank label (Slack surveys use " ") is no accessible name; fall back to the placeholder.
+  const name = props.label?.trim() || placeholder?.text.trim() || "Select options";
 
-  const close = () => {
+  // `refocus` when the focused node is about to unmount (Escape from inside the popup), so
+  // keyboard focus lands on the trigger instead of the document body.
+  const close = (refocus = false) => {
     setVisible(false);
     setSearch("");
+    if (refocus) trigger_ref.current?.focus();
   };
 
   const filteredOptions = allOptions.filter((option) =>
     option.text.text.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const toggleOption = (value: string) => {
-    let next: string[];
-    if (selected.includes(value)) {
-      next = selected.filter((v) => v !== value);
-    } else {
-      if (max_selected_items && selected.length >= max_selected_items) return;
-      next = [...selected, value];
-    }
-    ask(() => {
-      setSelected(next);
-      hooks.onAction?.({
-        type: "multi_static_select",
-        block_id: props.block_id,
-        action_id,
-        selected_options: next.flatMap((v) => allOptions.filter((option) => option.value === v)),
-      });
+  const at_max = !!max_selected_items && selected.length >= max_selected_items;
+
+  // Runs with the current render's options, selection, limit and hooks, also when a confirm is
+  // accepted later: a change the host made impossible meanwhile is dropped, not reported.
+  const apply = ({ value, add }: { value: string; add: boolean }) => {
+    if (!allOptions.some((option) => option.value === value)) return;
+    if (add === selected.includes(value) || (add && at_max)) return;
+    const next = add ? [...selected, value] : selected.filter((v) => v !== value);
+    setSelected(next);
+    hooks.onAction?.({
+      type: "multi_static_select",
+      block_id: props.block_id,
+      action_id,
+      selected_options: next.flatMap((v) => allOptions.filter((option) => option.value === v)),
     });
+  };
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    apply,
+    `${action_id}|${JSON.stringify(initial_values)}`,
+  );
+
+  const toggleOption = (value: string) => {
+    const add = !selected.includes(value);
+    if (add && at_max) return;
+    ask({ value, add });
   };
 
   return (
@@ -95,7 +108,7 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
       id={action_id}
       className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary slack_blocks_to_jsx__multi_static_select_element"
       onKeyDown={(e) => {
-        if (e.key === "Escape") close();
+        if (e.key === "Escape") close(true);
       }}
     >
       <input
@@ -106,6 +119,12 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
           setVisible(true);
         }}
         onClick={() => setVisible(true)}
+        onKeyDown={(e) => {
+          // Enter has no action here; never let it submit a host form (IME Enter excepted).
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            e.preventDefault();
+          }
+        }}
         className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
         aria-label={`Search ${name}`}
       />
@@ -133,8 +152,8 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
         type="button"
         className="absolute right-1 inset-y-0 flex justify-center items-center w-5 text-black-secondary dark:text-dark-text-secondary z-10"
         id="static_select_dropdown_button"
+        ref={trigger_ref}
         aria-label={name}
-        aria-haspopup="true"
         aria-expanded={visible}
         onClick={() => (visible ? close() : setVisible(true))}
       >

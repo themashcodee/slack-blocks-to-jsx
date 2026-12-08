@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { CheckboxesElement as CheckboxesElementType } from "../../types";
 import { useGlobalData } from "../../store";
-import { useInstanceId, useResettableState } from "../../utils";
+import { useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
-import { ConfirmDialog } from "../composition_objects/confirm_dialog";
+import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: CheckboxesElementType;
@@ -19,13 +19,6 @@ export const CheckboxesElement = (props: TextObjectProps) => {
   );
   const { hooks } = useGlobalData();
   const input_ref = useRef<HTMLInputElement>(null);
-  // Instance-scoped ids so a label never activates another block's or view's checkbox.
-  const uid = useInstanceId();
-  const [pendingChange, setPendingChange] = useState<{
-    value: string;
-    checked: boolean;
-  } | null>(null);
-  const [showConfirm, setShowConfirm] = useState(false);
 
   useEffect(() => {
     const first_value = options[0]?.value;
@@ -34,7 +27,11 @@ export const CheckboxesElement = (props: TextObjectProps) => {
     }
   }, [focus_on_load]);
 
-  const applyChange = (value: string, checked: boolean) => {
+  // Runs with the current render's options, selection and hooks, also when a confirm is
+  // accepted later: a change the host made impossible meanwhile is dropped, not reported.
+  const apply = ({ value, checked }: { value: string; checked: boolean }) => {
+    if (!options.some((option) => option.value === value)) return;
+    if (checked === selected.includes(value)) return;
     const next = checked ? [...selected, value] : selected.filter((v) => v !== value);
     setSelected(next);
     hooks.onAction?.({
@@ -44,28 +41,11 @@ export const CheckboxesElement = (props: TextObjectProps) => {
       selected_options: next.flatMap((v) => options.filter((option) => option.value === v)),
     });
   };
-
-  const handleChange = (value: string, checked: boolean) => {
-    if (confirm) {
-      setPendingChange({ value, checked });
-      setShowConfirm(true);
-    } else {
-      applyChange(value, checked);
-    }
-  };
-
-  const handleConfirm = () => {
-    if (pendingChange) {
-      applyChange(pendingChange.value, pendingChange.checked);
-    }
-    setShowConfirm(false);
-    setPendingChange(null);
-  };
-
-  const handleCancel = () => {
-    setShowConfirm(false);
-    setPendingChange(null);
-  };
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    apply,
+    `${action_id}|${JSON.stringify(initial_values)}`,
+  );
 
   return (
     <>
@@ -75,20 +55,15 @@ export const CheckboxesElement = (props: TextObjectProps) => {
             const { text, value, description } = option;
 
             return (
-              <label
-                key={i}
-                className="flex cursor-pointer items-baseline gap-3 select-none"
-                htmlFor={`${uid}-${i}`}
-              >
+              // The label wraps its input, so it needs no id/htmlFor that could collide with
+              // another block or mounted view.
+              <label key={i} className="flex cursor-pointer items-baseline gap-3 select-none">
                 <div>
                   <input
                     type="checkbox"
                     ref={i === 0 ? input_ref : undefined}
-                    id={`${uid}-${i}`}
                     checked={selected.includes(value)}
-                    onChange={(e) => {
-                      handleChange(value, e.target.checked);
-                    }}
+                    onChange={(e) => ask({ value, checked: e.target.checked })}
                   />
                 </div>
 
@@ -107,9 +82,7 @@ export const CheckboxesElement = (props: TextObjectProps) => {
         </fieldset>
       </div>
 
-      {showConfirm && confirm && (
-        <ConfirmDialog data={confirm} onConfirm={handleConfirm} onCancel={handleCancel} />
-      )}
+      {confirm_dialog}
     </>
   );
 };
