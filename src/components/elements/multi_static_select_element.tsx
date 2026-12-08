@@ -6,6 +6,7 @@ import {
   useResettableState,
   isEventInside,
   decodeSlackText,
+  knownOption,
 } from "../../utils";
 import { PlainText } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
@@ -104,7 +105,9 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   };
   const entry = (values: string[]) => ({
     type: "multi_static_select",
-    selected_options: values.flatMap((v) => allOptions.filter((option) => option.value === v)),
+    selected_options: values.flatMap((v) =>
+      allOptions.filter((option) => option.value === v).map(knownOption),
+    ),
   });
   const publish = useElementState(props.block_id, action_id, entry(selected));
   const [ask, confirm_dialog] = useConfirm(

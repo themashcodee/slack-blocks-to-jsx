@@ -220,6 +220,41 @@ test("the video iframe only embeds http(s), and iframeProps cannot reintroduce a
   assert.doesNotMatch(iframe, /javascript/);
 });
 
+test("iframeProps cannot supply the video frame's document inline", () => {
+  const html = "<script>parent.alert(1)</script>";
+  for (const url of [JS, "https://example.com/embed"]) {
+    for (const key of ["srcDoc", "srcdoc", "SRCDOC"]) {
+      const [iframe] = tags(render([video(url, { iframeProps: { [key]: html, SRC: JS } })]), "iframe");
+      assert.ok(iframe);
+      assert.doesNotMatch(iframe, /srcdoc|script|javascript/i);
+    }
+  }
+  // raw HTML never reaches server output; presentation props and handlers still pass
+  const [frame] = tags(
+    render([
+      video("https://example.com/embed", {
+        iframeProps: {
+          dangerouslySetInnerHTML: { __html: "</iframe><b>injected</b>" },
+          children: "<b>kid</b>",
+          allow: "autoplay",
+          width: 640,
+          "data-x": "1",
+        },
+      }),
+    ]),
+    "iframe",
+  );
+  assert.match(frame, /allow="autoplay"/);
+  assert.match(frame, /width="640"/);
+  assert.match(frame, /data-x="1"/);
+  assert.doesNotMatch(
+    render([video("https://example.com/embed", { iframeProps: { dangerouslySetInnerHTML: { __html: "<b>injected</b>" } } })]),
+    /injected/,
+  );
+  // a null iframeProps (JSON has no undefined) renders like none
+  assert.equal(tags(render([video("https://example.com/embed", { iframeProps: null })]), "iframe").length, 1);
+});
+
 test("allowed URLs render untouched at every sink", () => {
   const out = render([
     richTextLink("https://example.com/a", "https"),

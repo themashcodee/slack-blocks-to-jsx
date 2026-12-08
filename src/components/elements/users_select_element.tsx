@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UsersSelectElement as UsersSelectElementType } from "../../types";
 import { useGlobalData } from "../../store";
-import { preventEnterSubmit } from "../../utils";
+import { isEventInside, preventEnterSubmit } from "../../utils";
 import { TextObject } from "../composition_objects/text_object";
 
 type TextObjectProps = {
@@ -22,24 +22,20 @@ export const UsersSelectElement = (props: TextObjectProps) => {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState("");
   const { urlTransform } = useGlobalData();
+  const root_ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // Containment, not the shared fixed ids: those matched every users_select on the page, and an
+    // option's own text (two levels below the popup) closed it before the click could select.
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-
-      if (
-        target.id !== "static_select_popup" &&
-        target.id !== "static_select_dropdown_button" &&
-        target.parentElement?.id !== "static_select_popup" &&
-        target.parentElement?.id !== "static_select_dropdown_button"
-      )
-        setVisible(false);
+      if (!isEventInside(e, root_ref.current)) setVisible(false);
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
+    const doc = root_ref.current?.ownerDocument ?? document;
+    doc.addEventListener("mousedown", handleClickOutside);
 
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      doc.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
 
@@ -52,6 +48,7 @@ export const UsersSelectElement = (props: TextObjectProps) => {
 
   return (
     <div
+      ref={root_ref}
       id={action_id}
       className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary slack_blocks_to_jsx__users_select_element"
       tabIndex={0}

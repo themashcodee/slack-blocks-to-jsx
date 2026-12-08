@@ -413,10 +413,6 @@
     z-index: 9999;
   }
 
-  & .slack_blocks_to_jsx__confirm_dialog {
-    @apply bg-white-primary dark:bg-dark-bg-primary rounded-lg shadow-lg p-6 max-w-[400px] w-full mx-4 border border-gray-primary dark:border-dark-border;
-  }
-
   /* Overflow Menu */
   & .slack_blocks_to_jsx__overflow_menu_popup {
     @apply absolute top-full right-0 mt-1 bg-white-secondary dark:bg-dark-bg-secondary border border-gray-primary dark:border-dark-border rounded-md shadow-lg z-20 min-w-[200px] py-1;

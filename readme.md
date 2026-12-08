@@ -824,7 +824,7 @@ Yes, the library uses Tailwind internally. You can extend or override styles usi
 
 ### What React versions are supported?
 
-React 17, 18, and 19 are all supported. On React 17 (no `useId`), radio buttons get their native group name right after they mount rather than in the server markup, so server-rendered and hydrated markup match, also when several roots hydrate at different times. The test suite covers this path by removing `useId` from React 18 (a simulation), not by running React 17 itself.
+React 17, 18, and 19 are all supported. Radio buttons get their native group name right after they mount rather than in the server markup (not `useId`, which repeats across independently hydrated roots and would join their groups), so server-rendered and hydrated markup match, also when several roots hydrate at different times. The test suite covers this path by removing `useId` from React 18 (a simulation), not by running React 17 itself.
 
 ### How do I handle interactive elements like buttons?
 

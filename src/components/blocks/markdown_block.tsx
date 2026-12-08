@@ -1,9 +1,14 @@
+import * as React from "react";
 import Markdown, { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MarkdownBlock } from "../../types";
 import { useGlobalData } from "../../store";
+import { useInstanceId } from "../../utils";
 import { SlackEmoji } from "../../utils/markdown_parser/sub_elements/slack_emoji";
 import { remarkSlackEmoji, SLACK_EMOJI_TAG } from "../../utils/remark_slack_emoji";
+
+// SSR-stable and distinct per instance within one root (React 18+); nothing on React 17.
+const useRenderId: () => string = (React as { useId?: () => string }).useId ?? (() => "");
 
 type MarkdownBlockProps = {
   data: MarkdownBlock;
@@ -24,6 +29,14 @@ const emojiComponents = { [SLACK_EMOJI_TAG]: MarkdownEmoji } as Components;
 export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
   const { text, block_id } = props.data;
   const { urlTransform } = useGlobalData();
+  // Footnote ids must be unique per block on the page: two previews of the same markdown would
+  // otherwise share them (react-markdown's default prefix is the same everywhere). In server
+  // output, useId separates blocks within one root and the block_id separates roots; after mount
+  // the instance id is page-unique.
+  // ponytail: on React 17 (no useId), static output relies on block_id alone.
+  const instance = useInstanceId();
+  const render_id = useRenderId().replace(/[^\w-]/g, "");
+  const prefix = `${instance ?? "user-content"}-${render_id ? `${render_id}-` : ""}${block_id ? `${block_id.length}-${block_id}-` : ""}`;
 
   // TO MAKE SURE THE EMOJIS RENDER CORRECTLY AFTER \N
   const transformedText = text.replace(/\n/g, " \n ");
@@ -35,6 +48,7 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
     >
       <Markdown
         remarkPlugins={[remarkGfm, remarkSlackEmoji]}
+        remarkRehypeOptions={{ clobberPrefix: prefix }}
         // Replaces react-markdown's own URL filter so markdown links and images follow the same
         // allowlist (and the same consumer override) as every other sink. The `a` renderer below
         // therefore receives an already-filtered `href`.
@@ -46,8 +60,16 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
               {children}
             </h1>
           ),
-          h2: ({ children }) => (
-            <h2 className="text-header font-semibold text-black-primary dark:text-dark-text-primary mb-0.5">
+          // GFM's footnote section heading is screen-reader only, and footnote refs point at its id
+          h2: ({ children, id, className }) => (
+            <h2
+              id={id}
+              className={
+                className === "sr-only"
+                  ? "sr-only"
+                  : "text-header font-semibold text-black-primary dark:text-dark-text-primary mb-0.5"
+              }
+            >
               {children}
             </h2>
           ),
@@ -79,7 +101,12 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
             if (className === "task-list-item") {
               return <li className="list-none flex items-start gap-1">{children}</li>;
             }
-            return <li className="mb-0.5">{children}</li>;
+            // the id is a footnote's target
+            return (
+              <li id={props.id} className="mb-0.5">
+                {children}
+              </li>
+            );
           },
           input: ({ checked, ...props }) => {
             if (props.type === "checkbox") {
@@ -87,11 +114,13 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
             }
             return <input {...props} />;
           },
-          a: ({ href, children }) => (
+          // Keeps the attributes markdown generated (a footnote ref's id, data-footnote-*, aria-*;
+          // no raw HTML is parsed, so nothing else can arrive). An in-page link stays in the page.
+          a: ({ node: _node, href, children, className: _className, ...generated }) => (
             <a
+              {...generated}
               href={href}
-              target="_blank"
-              rel="noreferrer noopener"
+              {...(href?.startsWith("#") ? {} : { target: "_blank", rel: "noreferrer noopener" })}
               className="text-blue-primary dark:text-dark-link hover:underline underline-offset-4"
             >
               {children}

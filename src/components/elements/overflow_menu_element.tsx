@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { OverflowMenuElement as OverflowMenuElementType, TextObject } from "../../types";
+import type { OverflowMenuElement as OverflowMenuElementType } from "../../types";
 import { useGlobalData } from "../../store";
-import { isEventInside } from "../../utils";
+import { isEventInside, knownText } from "../../utils";
 import { PlainText } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
@@ -9,15 +9,6 @@ type OverflowMenuElementProps = {
   block_id?: string;
   data: OverflowMenuElementType;
 };
-
-// Only a text object's declared fields: unknown extras in the block JSON never reach the payload.
-const knownText = ({ type, text, emoji, verbatim }: TextObject): TextObject =>
-  ({
-    type,
-    text,
-    ...(emoji === undefined ? {} : { emoji }),
-    ...(verbatim === undefined ? {} : { verbatim }),
-  }) as TextObject;
 
 export const OverflowMenuElement = (props: OverflowMenuElementProps) => {
   const { action_id, options, confirm } = props.data;

@@ -1504,6 +1504,59 @@ test("the confirm dialog is a labelled modal dialog that takes, traps and return
   assert.ok(container.querySelector('[role="alertdialog"]') === null);
 });
 
+test("two confirm dialogs open at once: only the newest holds focus, closing it hands focus back", async () => {
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const first = await mount(Message, messageProps(blocks("one")));
+  const second = await mount(Message, messageProps(blocks("two")));
+  const deny = (c) => buttonByText(c, "No");
+
+  const opener_one = buttonByText(first.container, "Go one");
+  opener_one.focus();
+  await click(opener_one);
+  assert.ok(document.activeElement === deny(first.container));
+
+  // a second preview opens its own confirm (a host action, say) while the first is pending
+  const opener_two = buttonByText(second.container, "Go two");
+  await click(opener_two);
+  assert.ok(document.activeElement === deny(second.container));
+  // the newest dialog is operable: focus moves between its buttons without being pulled away
+  await act(async () => buttonByText(second.container, "Yes").focus());
+  assert.ok(document.activeElement === buttonByText(second.container, "Yes"));
+  // focus escaping to the page goes back to the newest dialog, not the older one
+  await act(async () => opener_one.focus());
+  assert.ok(document.activeElement === deny(second.container));
+
+  // closing the newest hands focus to the dialog still open
+  await click(deny(second.container));
+  assert.ok(second.container.querySelector('[role="alertdialog"]') === null);
+  assert.ok(document.activeElement === deny(first.container));
+  await act(async () => opener_two.focus());
+  assert.ok(document.activeElement === deny(first.container));
+
+  // closing the last one returns focus to its opener, and no trap is left behind
+  await click(deny(first.container));
+  assert.ok(document.activeElement === opener_one);
+  await act(async () => opener_two.focus());
+  assert.ok(document.activeElement === opener_two);
+});
+
+test("an older confirm dialog closing under a newer one leaves focus in the newer one", async () => {
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const first = await mount(Message, messageProps(blocks("one")));
+  const second = await mount(Message, messageProps(blocks("two")));
+  await click(buttonByText(first.container, "Go one"));
+  const first_deny = buttonByText(first.container, "No");
+  await click(buttonByText(second.container, "Go two"));
+  // the older dialog is cancelled programmatically (the host rebuilt it, say)
+  await click(first_deny);
+  assert.ok(first.container.querySelector('[role="alertdialog"]') === null);
+  assert.ok(document.activeElement === buttonByText(second.container, "No"));
+});
+
 test("Enter in email, url and number inputs does not submit a host form", async () => {
   const form = document.createElement("form");
   const container = document.createElement("div");
@@ -2080,4 +2133,265 @@ test("withoutWrapper never runs urlTransform on the logo it does not render", ()
   );
   assert.doesNotMatch(out, /logo\.svg/);
   assert.deepEqual(seen, []);
+});
+
+test("the newest confirm dialog paints above an older one, even earlier in the DOM", async () => {
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const first = await mount(Message, messageProps(blocks("one")));
+  const second = await mount(Message, messageProps(blocks("two")));
+  // the later preview's dialog opens first, then the earlier preview's
+  await click(buttonByText(second.container, "Go two"));
+  await click(buttonByText(first.container, "Go one"));
+  const z = (c) => Number(c.querySelector(".slack_blocks_to_jsx__confirm_dialog").style.zIndex);
+  assert.ok(document.activeElement === buttonByText(first.container, "No"));
+  assert.ok(z(first.container) > z(second.container), "focus and paint order agree");
+});
+
+test("the shipped CSS keeps the confirm overlay full-viewport", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../dist/style.css", import.meta.url), "utf8");
+  // a panel-sized rule on the overlay class let clicks beside the dialog reach the page
+  assert.doesNotMatch(css, /\.slack_blocks_to_jsx__confirm_dialog\s*\{[^}]*max-width/);
+  // and every background class the dialog uses exists in the shipped CSS (a missing one left the
+  // panel see-through): render one and check its bg-* classes against the stylesheet
+  const { container } = await mount(
+    Message,
+    messageProps([{ type: "actions", block_id: "bg", elements: [{ type: "button", action_id: "bg", text: text("Go bg"), confirm: sure }] }]),
+  );
+  await click(buttonByText(container, "Go bg"));
+  const classes = [...container.querySelectorAll(".slack_blocks_to_jsx__confirm_dialog, .slack_blocks_to_jsx__confirm_dialog *")]
+    .flatMap((el) => [...el.classList])
+    .filter((c) => /^bg-/.test(c));
+  assert.ok(classes.length >= 2);
+  const escape = (c) => c.replace(/[^\w-]/g, (ch) => `\\${ch}`);
+  for (const c of classes) assert.ok(css.includes(`.${escape(c)}{`), `${c} has a CSS rule`);
+});
+
+test("a confirm dialog in an iframe does not disarm the parent page's dialog", async () => {
+  // a second document stands in for the iframe's (happy-dom gives a src-less iframe none)
+  const idoc = new Window().document;
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const parent = await mount(Message, messageProps(blocks("one")));
+  const opener = buttonByText(parent.container, "Go one");
+  await click(opener);
+  const parent_deny = buttonByText(parent.container, "No");
+  assert.ok(document.activeElement === parent_deny);
+
+  const inner = idoc.createElement("div");
+  idoc.body.appendChild(inner);
+  const root = createRoot(inner);
+  await act(async () => root.render(React.createElement(Message, messageProps(blocks("two")))));
+  await click(buttonByText(inner, "Go two"));
+  assert.ok(idoc.activeElement === buttonByText(inner, "No"));
+
+  // focus escaping in the parent page still goes back to the parent's dialog
+  await act(async () => opener.focus());
+  assert.ok(document.activeElement === parent_deny);
+  await act(async () => root.unmount());
+});
+
+test("users_select popups: one preview's trigger closes another's, a press on an option keeps it open", async () => {
+  const blocks = (id) => [
+    {
+      type: "actions",
+      block_id: id,
+      elements: [{ type: "users_select", action_id: id, people: [{ id: "U1", name: "Alice" }] }],
+    },
+  ];
+  const a = await mount(Message, messageProps(blocks("ua")));
+  const b = await mount(Message, messageProps(blocks("ub")));
+  const press = (el) =>
+    act(async () => {
+      el.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }));
+      el.click();
+    });
+  const popup = (c) => c.querySelector("#static_select_popup");
+  const trigger = (c) => c.querySelector("#static_select_dropdown_button");
+
+  await press(trigger(a.container));
+  assert.ok(popup(a.container), "A opens");
+  // pressing on the option's own name (not the button itself) must not close A first
+  const name = [...popup(a.container).querySelectorAll("div")].find((d) => d.textContent === "Alice");
+  await act(async () => {
+    name.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }));
+  });
+  assert.ok(popup(a.container), "a press inside A keeps it open");
+
+  await press(trigger(b.container));
+  assert.ok(popup(b.container), "B opens");
+  assert.ok(popup(a.container) === null, "B's trigger is outside A");
+});
+
+test("select, radio and checkbox payloads carry only an option's known fields, never its url", async () => {
+  const leaky = (v) => ({ ...opt(v), url: "custom:blocked", evil: "x", text: { ...text(`Option ${v}`), extra: "y" } });
+  const submits = [];
+  const actions = [];
+  const blocks = [
+    input("s", { type: "static_select", action_id: "s", options: [leaky("1")], initial_option: leaky("1") }),
+    input("m", { type: "multi_static_select", action_id: "m", options: [leaky("2")], initial_options: [leaky("2")] }),
+    input("r", { type: "radio_buttons", action_id: "r", options: [leaky("3")] }),
+    input("c", { type: "checkboxes", action_id: "c", options: [leaky("4")] }),
+  ];
+  const { container } = await mount(
+    Modal,
+    modalProps(blocks, {
+      onSubmit: (s) => submits.push(s),
+      hooks: { onAction: (a) => actions.push(a) },
+      urlTransform: () => undefined,
+    }),
+  );
+  const label = (t) => [...container.querySelectorAll("label")].find((l) => l.textContent === t);
+  await click(label("Option 3"));
+  await click(label("Option 4"));
+  await click(container.querySelector("#s #static_select_dropdown_button"));
+  await click(buttonByText(container, "Option 1"));
+  await click(buttonByText(container, "Send"));
+
+  const clean = (v) => ({ text: text(`Option ${v}`), value: v });
+  assert.deepEqual(JSON.parse(JSON.stringify(submits[0].values)), {
+    s: { s: { type: "static_select", selected_option: clean("1") } },
+    m: { m: { type: "multi_static_select", selected_options: [clean("2")] } },
+    r: { r: { type: "radio_buttons", selected_option: clean("3") } },
+    c: { c: { type: "checkboxes", selected_options: [clean("4")] } },
+  });
+  assert.equal(actions.length, 3);
+  assert.doesNotMatch(JSON.stringify(actions), /custom:blocked|evil|extra/);
+});
+
+test("two independently hydrated Modals keep separate radio groups", async () => {
+  const { hydrateRoot } = await import("react-dom/client");
+  const view = modalProps([
+    input("r", { type: "radio_buttons", action_id: "r", options: [opt("X"), opt("Y")], initial_option: opt("X") }),
+  ]);
+  // each root is server-rendered on its own, as two separate SSR islands would be
+  const containers = [0, 1].map(() => {
+    const c = document.createElement("div");
+    c.innerHTML = ReactDOMServer.renderToString(React.createElement(Modal, view));
+    document.body.appendChild(c);
+    return c;
+  });
+  const roots = [];
+  for (const c of containers) await act(async () => roots.push(hydrateRoot(c, React.createElement(Modal, view))));
+  const radios = (c) => [...c.querySelectorAll('input[type="radio"]')];
+  const [a, b] = containers.map((c) => radios(c)[0].name);
+  assert.ok(a && b && a !== b, `separate group names (${a}, ${b})`);
+  assert.deepEqual(containers.map((c) => radios(c).map((r) => r.checked)), [[true, false], [true, false]]);
+  for (const r of roots) await act(async () => r.unmount());
+});
+
+test("the header time hydrates cleanly when server and viewer time zones differ", async () => {
+  const { hydrateRoot } = await import("react-dom/client");
+  const props = { ...messageProps([]), time: new Date(0) };
+  const html = ReactDOMServer.renderToString(React.createElement(Message, props)); // TZ=UTC
+  const container = document.createElement("div");
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const errors = [];
+  const original_error = console.error;
+  const original_tz = process.env.TZ;
+  console.error = (...args) => errors.push(args.join(" "));
+  process.env.TZ = "Asia/Kolkata"; // the viewer's browser
+  let root;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, React.createElement(Message, props), {
+        onRecoverableError: (e) => errors.push(String(e)),
+      });
+    });
+    assert.deepEqual(errors, []);
+    assert.match(html, /00:00/, "static HTML keeps the (UTC) time");
+    assert.match(container.querySelector(".slack_blocks_to_jsx--header").textContent, /05:30/);
+  } finally {
+    console.error = original_error;
+    process.env.TZ = original_tz;
+    await act(async () => root?.unmount());
+  }
+});
+
+test("without a time prop, the header hydrates cleanly and shows the time once mounted", async () => {
+  const { hydrateRoot } = await import("react-dom/client");
+  const { time: _omit, ...props } = messageProps([]);
+  const html = ReactDOMServer.renderToString(React.createElement(Message, props));
+  const container = document.createElement("div");
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const errors = [];
+  const original_error = console.error;
+  console.error = (...args) => errors.push(args.join(" "));
+  let root;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, React.createElement(Message, props), {
+        onRecoverableError: (e) => errors.push(String(e)),
+      });
+    });
+  } finally {
+    console.error = original_error;
+  }
+  assert.deepEqual(errors, []);
+  assert.match(container.querySelector(".slack_blocks_to_jsx--header").textContent, /\d\d:\d\d/);
+  await act(async () => root.unmount());
+});
+
+test("users, channels and user groups passed after the first render resolve mentions", async () => {
+  const blocks = [{ type: "section", block_id: "s", text: { type: "mrkdwn", text: "hi <@U123> in <#C123>" } }];
+  const props = (data) => ({ ...messageProps(blocks), data });
+  const { container, rerender } = await mount(Message, props({ users: [], channels: [] }));
+  assert.doesNotMatch(container.textContent, /Alice|general/);
+  await rerender(
+    props({ users: [{ id: "U123", name: "Alice" }], channels: [{ id: "C123", name: "general" }] }),
+  );
+  assert.match(container.textContent, /@Alice/);
+  assert.match(container.textContent, /#general/);
+});
+
+test("markdown footnote links reach their targets in the page, separately per preview", async () => {
+  const blocks = [{ type: "markdown", block_id: "md", text: "A footnote[^1].\n\n[^1]: The note." }];
+  const views = [await mount(Message, messageProps(blocks)), await mount(Message, messageProps(blocks))];
+  const ids = [];
+  for (const { container } of views) {
+    const ref = container.querySelector("a[data-footnote-ref]");
+    const back = container.querySelector("a[data-footnote-backref]");
+    for (const a of [ref, back]) {
+      assert.ok(a, "footnote link rendered");
+      assert.equal(a.getAttribute("target"), null, "an in-page link stays in the page");
+      const target = container.querySelector(`[id="${a.getAttribute("href").slice(1)}"]`);
+      assert.ok(target, `${a.getAttribute("href")} exists`);
+    }
+    ids.push(ref.id);
+  }
+  assert.notEqual(ids[0], ids[1], "footnote ids are unique per preview");
+});
+
+test("server-rendered markdown blocks keep their footnotes apart", () => {
+  const md = (id) => ({ type: "markdown", block_id: id, text: `Note[^1].\n\n[^1]: In ${id}.` });
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement(Message, messageProps([md("one"), md("two")])));
+  const hrefs = [...html.matchAll(/data-footnote-ref="true"[^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.notEqual(hrefs[0], hrefs[1]);
+  for (const h of hrefs) assert.match(html, new RegExp(`id="${h}"`));
+});
+
+test("footnote ids stay apart even when block ids and labels line up", () => {
+  const md = (id, label) => ({ type: "markdown", block_id: id, text: `Note[^${label}].\n\n[^${label}]: In ${id}.` });
+  const html = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(Message, messageProps([md("a", "b-fn-c"), md("a-fn-b", "c")])),
+  );
+  const hrefs = [...html.matchAll(/data-footnote-ref="true"[^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.notEqual(hrefs[0], hrefs[1]);
+});
+
+test("static footnotes stay apart across messages that reuse a block_id", () => {
+  const msg = (note) =>
+    React.createElement(Message, messageProps([{ type: "markdown", block_id: "summary", text: `Note[^1].\n\n[^1]: ${note}` }]));
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement("div", null, msg("first"), msg("second")));
+  const hrefs = [...html.matchAll(/data-footnote-ref="true"[^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.notEqual(hrefs[0], hrefs[1]);
+  for (const h of hrefs) assert.match(html, new RegExp(`id="${h}"`));
 });

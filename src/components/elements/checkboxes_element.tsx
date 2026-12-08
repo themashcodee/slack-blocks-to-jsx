@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { CheckboxesElement as CheckboxesElementType } from "../../types";
 import { useElementState, useGlobalData } from "../../store";
-import { useResettableState } from "../../utils";
+import { knownOption, useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
@@ -39,7 +39,9 @@ export const CheckboxesElement = (props: TextObjectProps) => {
   };
   const entry = (values: string[]) => ({
     type: "checkboxes",
-    selected_options: values.flatMap((v) => options.filter((option) => option.value === v)),
+    selected_options: values.flatMap((v) =>
+      options.filter((option) => option.value === v).map(knownOption),
+    ),
   });
   const publish = useElementState(props.block_id, action_id, entry(selected));
   const [ask, confirm_dialog] = useConfirm(

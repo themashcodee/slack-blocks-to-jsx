@@ -7,6 +7,9 @@ type VideoProps = {
   data: VideoBlock;
 };
 
+const SAFE_FRAME_PROPS =
+  /^(allow|allowFullScreen|loading|referrerPolicy|sandbox|title|width|height|className|style|name|id|tabIndex|frameBorder|scrolling|(aria|data)-[\w-]+)$/;
+
 export const Video = (props: VideoProps) => {
   const {
     alt_text,
@@ -19,6 +22,16 @@ export const Video = (props: VideoProps) => {
     iframeProps = {},
   } = props.data;
 
+  // Block JSON is untrusted, so `iframeProps` is an allowlist, not a denylist: presentation
+  // attributes, aria-/data-, and event handlers (functions, which JSON cannot carry). Never the
+  // frame's URL or inline document (`src`/`srcDoc` in any case), `dangerouslySetInnerHTML`
+  // (raw HTML in server output), `ref` or anything else.
+  const frameProps = Object.fromEntries(
+    Object.entries(iframeProps ?? {}).filter(
+      ([key, value]) =>
+        SAFE_FRAME_PROPS.test(key) || (/^on[A-Z]/.test(key) && typeof value === "function"),
+    ),
+  );
   const [showVideo, setShowVideo] = useState(true);
   const { urlTransform } = useGlobalData();
 
@@ -79,8 +92,7 @@ export const Video = (props: VideoProps) => {
           <iframe
             title={alt_text}
             className="max-w-[360px] bg-gray-100 dark:bg-dark-bg-secondary w-full aspect-video"
-            {...iframeProps}
-            // Last on purpose: the filtered URL must win over anything `iframeProps` carries.
+            {...frameProps}
             src={urlTransform(video_url, "frame")}
           />
         )}
