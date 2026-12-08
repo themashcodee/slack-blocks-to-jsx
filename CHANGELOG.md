@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.1](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.0...v1.6.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* 🐛 harden Modal state, confirms, overflow and input resets ([c9a4389](https://github.com/themashcodee/slack-blocks-to-jsx/commit/c9a43896df6b6130f1c2440b80d3be6adcb61558))
+* 🐛 harden Modal state, confirms, overflow and input resets ([40cf14f](https://github.com/themashcodee/slack-blocks-to-jsx/commit/40cf14f3cb058aad1972a65abafa6816af2d551b))
+
 ## [1.6.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.5.1...v1.6.0) (2026-12-08)
 
 
