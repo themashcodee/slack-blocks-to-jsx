@@ -5,7 +5,6 @@
 
 ### Bug Fixes
 
-* 🐛 harden Modal state, confirms, overflow and input resets ([c9a4389](https://github.com/themashcodee/slack-blocks-to-jsx/commit/c9a43896df6b6130f1c2440b80d3be6adcb61558))
 * 🐛 harden Modal state, confirms, overflow and input resets ([40cf14f](https://github.com/themashcodee/slack-blocks-to-jsx/commit/40cf14f3cb058aad1972a65abafa6816af2d551b))
 
 ## [1.6.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.5.1...v1.6.0) (2026-12-08)
@@ -13,7 +12,6 @@
 
 ### Features
 
-* ✨ add Modal component and hooks.onAction for interactive previews ([6ad60ac](https://github.com/themashcodee/slack-blocks-to-jsx/commit/6ad60ac6583e0cfd2d122d16affa0b0671ada8d7))
 * ✨ add Modal component and hooks.onAction for interactive previews ([40ac2e0](https://github.com/themashcodee/slack-blocks-to-jsx/commit/40ac2e02ada0029676d362b0e0b10c67bcc34005))
 
 ## [1.5.1](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.5.0...v1.5.1) (2026-11-11)
