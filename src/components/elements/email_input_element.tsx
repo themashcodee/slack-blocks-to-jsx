@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { EmailInputElement as EmailInputElementType } from "../../types";
 import { TextObject } from "../composition_objects";
+import { useElementState, useGlobalData } from "../../store";
 
 type EmailInputElementProps = {
+  block_id?: string;
   data: EmailInputElementType;
 };
 
@@ -10,6 +12,17 @@ export const EmailInputElement = (props: EmailInputElementProps) => {
   const { action_id, initial_value, focus_on_load, placeholder } = props.data;
   const [value, setValue] = useState(initial_value || "");
   const inputRef = useRef<HTMLInputElement>(null);
+  const { hooks } = useGlobalData();
+  useElementState(props.block_id, action_id, { type: "email_text_input", value: value || null });
+  const change = (next: string) => {
+    setValue(next);
+    hooks.onAction?.({
+      type: "email_text_input",
+      block_id: props.block_id,
+      action_id,
+      value: next,
+    });
+  };
 
   useEffect(() => {
     if (focus_on_load && inputRef.current) {
@@ -43,7 +56,7 @@ export const EmailInputElement = (props: EmailInputElementProps) => {
         ref={inputRef}
         type="email"
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => change(e.target.value)}
         className="w-full py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"
         aria-label="Enter an email address"
       />

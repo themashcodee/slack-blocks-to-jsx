@@ -1,15 +1,46 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { RadioButtonsElement as RadioButtonsElementType } from "../../types";
+import { useElementState, useGlobalData } from "../../store";
+import { useInstanceId, useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
+import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type RadioButtonsElementProps = {
   data: RadioButtonsElementType;
+  block_id?: string;
 };
 
 export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
-  const { action_id, options, initial_option, focus_on_load } = props.data;
-  const [selected, setSelected] = useState(initial_option?.value || "");
+  const { action_id, options, initial_option, focus_on_load, confirm } = props.data;
+  const initial_value = initial_option?.value || "";
+  const [selected, setSelected] = useResettableState(initial_value, initial_value);
+  const { hooks } = useGlobalData();
   const inputRef = useRef<HTMLInputElement>(null);
+  // The native radio group must be instance-scoped: action_id is only unique per block, and two
+  // mounted views can render the same blocks. The payload still reports the block's own ids.
+  const group_name = useInstanceId();
+
+  // Runs with the current render's options and hooks, also when a confirm is accepted later.
+  const apply = (value: string) => {
+    const option = options.find((o) => o.value === value);
+    if (!option) return; // the host removed it while the confirm was open
+    setSelected(value);
+    hooks.onAction?.({
+      type: "radio_buttons",
+      block_id: props.block_id,
+      action_id,
+      selected_option: option,
+    });
+  };
+  useElementState(props.block_id, action_id, {
+    type: "radio_buttons",
+    selected_option: options.find((o) => o.value === selected) ?? null,
+  });
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    apply,
+    JSON.stringify([action_id, initial_value]),
+  );
 
   useEffect(() => {
     if (focus_on_load && inputRef.current) {
@@ -24,19 +55,16 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
           const { text, value, description } = option;
 
           return (
-            <label
-              key={i}
-              className="flex cursor-pointer items-baseline gap-3 select-none"
-              htmlFor={`radio-${action_id}-value-${value}-${i}`}
-            >
+            // The label wraps its input, so it needs no id/htmlFor that could collide.
+            <label key={i} className="flex cursor-pointer items-baseline gap-3 select-none">
               <div>
                 <input
                   type="radio"
                   ref={i === 0 ? inputRef : undefined}
-                  id={`radio-${action_id}-value-${value}-${i}`}
-                  name={action_id}
+                  name={group_name}
+                  // Controlled: until a confirm is accepted the previous option stays checked.
                   checked={selected === value}
-                  onChange={() => setSelected(value)}
+                  onChange={() => ask(value)}
                 />
               </div>
 
@@ -53,6 +81,8 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
           );
         })}
       </fieldset>
+
+      {confirm_dialog}
     </div>
   );
 };

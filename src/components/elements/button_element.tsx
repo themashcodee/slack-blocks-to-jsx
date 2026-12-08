@@ -1,35 +1,43 @@
-import { useState } from "react";
 import type { ButtonElement as ButtonElementType } from "../../types";
+import { useGlobalData } from "../../store";
 import { merge_classes } from "../../utils";
 import { TextObject } from "../composition_objects";
-import { ConfirmDialog } from "../composition_objects/confirm_dialog";
+import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: ButtonElementType;
+  block_id?: string;
 };
 
 export const ButtonElement = (props: TextObjectProps) => {
-  const { text, action_id, url, style, accessibility_label, confirm } = props.data;
-  const [showConfirm, setShowConfirm] = useState(false);
+  const { text, action_id, url, value, style, accessibility_label, confirm } = props.data;
+  const { hooks, urlTransform } = useGlobalData();
 
-  const handleClick = () => {
-    if (confirm) {
-      setShowConfirm(true);
-    } else if (url) {
-      window.open(url, "_blank");
+  // With onAction the host owns navigation: report the url, never open it. Either way only a url
+  // that passed urlTransform leaves the library.
+  const activate = () => {
+    const safe_url = urlTransform(url, "link");
+    if (hooks.onAction) {
+      hooks.onAction({
+        type: "button",
+        block_id: props.block_id,
+        action_id,
+        ...(value === undefined ? {} : { value }),
+        ...(safe_url ? { url: safe_url } : {}),
+      });
+      return;
     }
+    // noopener: the new tab gets no `window.opener` handle back to the host page.
+    if (safe_url) window.open(safe_url, "_blank", "noopener,noreferrer");
   };
 
-  const handleConfirm = () => {
-    setShowConfirm(false);
-    if (url) {
-      window.open(url, "_blank");
-    }
-  };
-
-  const handleCancel = () => {
-    setShowConfirm(false);
-  };
+  // A changed url or value cancels a pending confirm: the user never agreed to the new target or
+  // item, and activate() would report the current one.
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    activate,
+    JSON.stringify([action_id, url, value]),
+  );
 
   return (
     <>
@@ -46,14 +54,12 @@ export const ButtonElement = (props: TextObjectProps) => {
               ? "bg-red-primary text-white-primary"
               : "border-black-primary.3 text-black-primary dark:border-dark-border dark:text-dark-text-primary",
         ])}
-        onClick={handleClick}
+        onClick={() => ask(undefined)}
       >
         <TextObject data={text} />
       </button>
 
-      {showConfirm && confirm && (
-        <ConfirmDialog data={confirm} onConfirm={handleConfirm} onCancel={handleCancel} />
-      )}
+      {confirm_dialog}
     </>
   );
 };

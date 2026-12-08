@@ -1,5 +1,6 @@
-import React, { ReactNode, createContext, useContext, useState } from "react";
+import React, { ReactNode, createContext, useContext, useEffect, useState } from "react";
 import {
+  OptionObject,
   RichTextSectionUser,
   RichTextSectionChannel,
   RichTextSectionBroadcast,
@@ -46,6 +47,53 @@ type LinkInput = {
   rel?: string;
 };
 
+/**
+ * What an interactive element reports through `hooks.onAction`. Field names follow Slack's
+ * `block_actions` payload. `block_id` / `action_id` are whatever the blocks set (Slack would
+ * generate missing ones; this library cannot, so they are `undefined` when the payload omits them).
+ */
+export type BlockAction = {
+  type: string;
+  block_id: string | undefined;
+  action_id: string | undefined;
+  /** button `value`, or the current text of a plain_text_input */
+  value?: string;
+  /** static_select, radio_buttons */
+  selected_option?: OptionObject;
+  /** multi_static_select, checkboxes: the full selection after the change */
+  selected_options?: OptionObject[];
+  /** datepicker */
+  selected_date?: string;
+  /** timepicker */
+  selected_time?: string;
+  /** datetimepicker, unix seconds */
+  selected_date_time?: number;
+  /**
+   * button / overflow option `url`, after `urlTransform` (omitted when rejected). When `onAction`
+   * is set the library reports it instead of opening it.
+   */
+  url?: string;
+};
+
+/**
+ * One element's current value, shaped like an entry of Slack's `view.state.values`: unset values
+ * are `null` (or `[]` for multi-selects), as Slack sends them.
+ */
+export type ElementState = {
+  type: string;
+  value?: string | null;
+  selected_option?: OptionObject | null;
+  selected_options?: OptionObject[];
+  selected_date?: string | null;
+  selected_time?: string | null;
+  selected_date_time?: number | null;
+};
+
+/** Slack's `view.state`: `values[block_id][action_id]`. */
+export type ViewState = { values: Record<string, Record<string, ElementState>> };
+
+type ReportState = (block_id: string, action_id: string, state: ElementState | null) => void;
+
 type Hooks = {
   user?: (data: UserWithStyle) => ReactNode;
   channel?: (data: ChannelWithStyle) => ReactNode;
@@ -74,6 +122,13 @@ type Hooks = {
    * with no `href` instead, so a hook never receives a `javascript:`-style URL.
    */
   link?: (input: LinkInput) => ReactNode;
+  /**
+   * Called when the user interacts with a button, static_select, multi_static_select,
+   * radio_buttons, checkboxes or plain_text_input. Elements keep their own local state either way.
+   *
+   * When set, a button with a `url` reports it here and never calls `window.open`.
+   */
+  onAction?: (action: BlockAction) => void;
 };
 
 export type GlobalStore = {
@@ -90,8 +145,11 @@ export type GlobalStore = {
   setUsers: (users: User[]) => void;
   setChannels: (channels: Channel[]) => void;
   setUserGroups: (userGroups: UserGroup[]) => void;
-  setHooks: (hooks: Hooks) => void;
+  /** Set by `Modal`: collects element values for `onSubmit`. */
+  reportState?: ReportState;
 };
+
+const NO_HOOKS: Hooks = {};
 
 const GlobalContext = createContext<GlobalStore | undefined>(undefined);
 
@@ -105,6 +163,7 @@ type GlobalProviderProps = {
     | undefined;
   hooks?: GlobalStore["hooks"] | undefined;
   urlTransform?: UrlTransform | undefined;
+  reportState?: ReportState;
   children: ReactNode;
 };
 
@@ -112,12 +171,15 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
   data,
   hooks: defaultHooks,
   urlTransform: customUrlTransform,
+  reportState,
   children,
 }) => {
   const [users, setUsers] = useState<User[]>(data?.users || []);
   const [channels, setChannels] = useState<Channel[]>(data?.channels || []);
   const [user_groups, setUserGroups] = useState<UserGroup[]>(data?.user_groups || []);
-  const [hooks, setHooks] = useState<Hooks>(defaultHooks || {});
+  // The `hooks` prop is the current configuration: replacing or removing it takes effect on the
+  // next render, so a withdrawn onAction is never called again.
+  const hooks = defaultHooks ?? NO_HOOKS;
 
   const transform = customUrlTransform ?? safeUrl;
   const urlTransform: GlobalStore["urlTransform"] = (url, kind) =>
@@ -132,7 +194,7 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
     setUsers,
     setChannels,
     setUserGroups,
-    setHooks,
+    reportState,
   };
 
   return <GlobalContext.Provider value={value}>{children}</GlobalContext.Provider>;
@@ -145,4 +207,25 @@ export const useGlobalData = () => {
     throw new Error("useGlobalContext must be used within a GlobalProvider");
   }
   return context;
+};
+
+/**
+ * Publishes an element's current value to the enclosing `Modal` (no-op elsewhere) so `onSubmit`
+ * gets Slack's `view.state`. Covers initial values, resets and unmounts without user interaction.
+ * Slack generates missing ids; this library cannot, so an element without a `block_id` and an
+ * `action_id` is left out.
+ */
+export const useElementState = (
+  block_id: string | undefined,
+  action_id: string | undefined,
+  state: ElementState,
+) => {
+  const { reportState } = useGlobalData();
+  const json = JSON.stringify(state);
+
+  useEffect(() => {
+    if (!reportState || !block_id || !action_id) return;
+    reportState(block_id, action_id, JSON.parse(json));
+    return () => reportState(block_id, action_id, null);
+  }, [reportState, block_id, action_id, json]);
 };

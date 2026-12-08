@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { NumberInputElement as NumberInputElementType } from "../../types";
 import { TextObject } from "../composition_objects";
+import { useElementState, useGlobalData } from "../../store";
 
 type NumberInputElementProps = {
+  block_id?: string;
   data: NumberInputElementType;
 };
 
@@ -18,6 +20,12 @@ export const NumberInputElement = (props: NumberInputElementProps) => {
   } = props.data;
   const [value, setValue] = useState(initial_value || "");
   const inputRef = useRef<HTMLInputElement>(null);
+  const { hooks } = useGlobalData();
+  useElementState(props.block_id, action_id, { type: "number_input", value: value || null });
+  const change = (next: string) => {
+    setValue(next);
+    hooks.onAction?.({ type: "number_input", block_id: props.block_id, action_id, value: next });
+  };
 
   useEffect(() => {
     if (focus_on_load && inputRef.current) {
@@ -51,7 +59,7 @@ export const NumberInputElement = (props: NumberInputElementProps) => {
         ref={inputRef}
         type="number"
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => change(e.target.value)}
         step={is_decimal_allowed ? "any" : "1"}
         min={min_value}
         max={max_value}
