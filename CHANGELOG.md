@@ -5,7 +5,6 @@
 
 ### Bug Fixes
 
-* confirm dialog focus stack, plus bugs from a full-library review ([8e67d12](https://github.com/themashcodee/slack-blocks-to-jsx/commit/8e67d123d64870b022013b305ea106219578ac48))
 * confirm overlay covers the viewport, paints in focus order, traps per document ([b499872](https://github.com/themashcodee/slack-blocks-to-jsx/commit/b49987219cc86fb86662536403fd96a55deb32a6))
 * header time hydrates across time zones (UTC first, viewer-local after mount) ([25e0eb2](https://github.com/themashcodee/slack-blocks-to-jsx/commit/25e0eb2ce9fcc911f3595c38d18b2d54b230028d))
 * markdown footnote links reach their targets and stay in the page ([6a178ff](https://github.com/themashcodee/slack-blocks-to-jsx/commit/6a178ffafefeb1643a715e6b99a920dfdc9bfbce))
