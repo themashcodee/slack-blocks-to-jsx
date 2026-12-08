@@ -1504,6 +1504,59 @@ test("the confirm dialog is a labelled modal dialog that takes, traps and return
   assert.ok(container.querySelector('[role="alertdialog"]') === null);
 });
 
+test("two confirm dialogs open at once: only the newest holds focus, closing it hands focus back", async () => {
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const first = await mount(Message, messageProps(blocks("one")));
+  const second = await mount(Message, messageProps(blocks("two")));
+  const deny = (c) => buttonByText(c, "No");
+
+  const opener_one = buttonByText(first.container, "Go one");
+  opener_one.focus();
+  await click(opener_one);
+  assert.ok(document.activeElement === deny(first.container));
+
+  // a second preview opens its own confirm (a host action, say) while the first is pending
+  const opener_two = buttonByText(second.container, "Go two");
+  await click(opener_two);
+  assert.ok(document.activeElement === deny(second.container));
+  // the newest dialog is operable: focus moves between its buttons without being pulled away
+  await act(async () => buttonByText(second.container, "Yes").focus());
+  assert.ok(document.activeElement === buttonByText(second.container, "Yes"));
+  // focus escaping to the page goes back to the newest dialog, not the older one
+  await act(async () => opener_one.focus());
+  assert.ok(document.activeElement === deny(second.container));
+
+  // closing the newest hands focus to the dialog still open
+  await click(deny(second.container));
+  assert.ok(second.container.querySelector('[role="alertdialog"]') === null);
+  assert.ok(document.activeElement === deny(first.container));
+  await act(async () => opener_two.focus());
+  assert.ok(document.activeElement === deny(first.container));
+
+  // closing the last one returns focus to its opener, and no trap is left behind
+  await click(deny(first.container));
+  assert.ok(document.activeElement === opener_one);
+  await act(async () => opener_two.focus());
+  assert.ok(document.activeElement === opener_two);
+});
+
+test("an older confirm dialog closing under a newer one leaves focus in the newer one", async () => {
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const first = await mount(Message, messageProps(blocks("one")));
+  const second = await mount(Message, messageProps(blocks("two")));
+  await click(buttonByText(first.container, "Go one"));
+  const first_deny = buttonByText(first.container, "No");
+  await click(buttonByText(second.container, "Go two"));
+  // the older dialog is cancelled programmatically (the host rebuilt it, say)
+  await click(first_deny);
+  assert.ok(first.container.querySelector('[role="alertdialog"]') === null);
+  assert.ok(document.activeElement === buttonByText(second.container, "No"));
+});
+
 test("Enter in email, url and number inputs does not submit a host form", async () => {
   const form = document.createElement("form");
   const container = document.createElement("div");

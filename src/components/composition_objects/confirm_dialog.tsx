@@ -11,6 +11,11 @@ type ConfirmDialogProps = {
 
 let dialog_count = 0;
 
+// Open dialogs, oldest first. Only the newest one holds focus, so two dialogs open at once (two
+// previews, or one opened from behind another) never fight over it.
+// ponytail: one page-wide stack; per-document stacks only if dialogs ever span iframes at once.
+const open_dialogs: Array<{ panel: () => HTMLElement | null; focus_first: () => void }> = [];
+
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -30,10 +35,13 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
     const opener = activeElementOf(panel_ref.current);
     // the dialog's own cancel button, never whatever a link hook rendered in the message
     const first = () => deny_ref.current?.focus();
+    const entry = { panel: () => panel_ref.current, focus_first: first };
+    open_dialogs.push(entry);
     first();
-    // Focus stays inside for the dialog's lifetime, even when something behind it calls
-    // .focus() (a block with focus_on_load mounted meanwhile, say).
+    // Focus stays inside the newest dialog for its lifetime, even when something behind it calls
+    // .focus() (a block with focus_on_load mounted meanwhile, say). Older dialogs stand aside.
     const keep_inside = (e: FocusEvent) => {
+      if (open_dialogs[open_dialogs.length - 1] !== entry) return;
       if (!isEventInside(e, panel_ref.current)) first();
     };
     // Also on the panel's shadow root: a focus move between two elements inside the same shadow
@@ -45,7 +53,14 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
     targets.forEach((t) => t.addEventListener("focusin", keep_inside as EventListener));
     return () => {
       targets.forEach((t) => t.removeEventListener("focusin", keep_inside as EventListener));
-      if (opener?.isConnected) opener.focus();
+      const was_top = open_dialogs[open_dialogs.length - 1] === entry;
+      open_dialogs.splice(open_dialogs.indexOf(entry), 1);
+      // An older dialog closing under a newer one leaves focus alone.
+      if (!was_top) return;
+      const below = open_dialogs[open_dialogs.length - 1];
+      // Back to the opener, unless a dialog is still open and the opener is not inside it.
+      if (opener?.isConnected && (!below || below.panel()?.contains(opener))) opener.focus();
+      else below?.focus_first();
     };
   }, []);
 
