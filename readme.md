@@ -393,9 +393,9 @@ type BlockAction = {
 | `checkboxes`                                         | box toggled (after confirm)             | `selected_options` (after change) |
 | `plain_text_input`                                   | every change                            | `value`                           |
 | `email_text_input`, `url_text_input`, `number_input` | every change                            | `value`                           |
-| `datepicker` / `timepicker`                          | every change                            | `selected_date` / `selected_time` |
-| `datetimepicker`                                     | change, once date and time are both set | `selected_date_time`              |
-| `overflow`                                           | option picked                           | `selected_option`, `url`          |
+| `datepicker` / `timepicker`                          | change (after confirm)                  | `selected_date` / `selected_time` |
+| `datetimepicker`                                     | change (after confirm), both halves set | `selected_date_time`              |
+| `overflow`                                           | option picked (after confirm)           | `selected_option`, `url`          |
 
 An element with a `confirm` object changes nothing and reports nothing until the user confirms; cancelling keeps the previous selection. `hooks` is read on every render: replace or remove `onAction` and the next interaction uses the new value (or none), including a confirm dialog that is already open. If you rebuild the blocks while a dialog is open, the choice is applied against the new definition: it is dropped without a report when its option is gone or a lowered `max_selected_items` no longer allows it, and the dialog closes when you remove `confirm` or change the element's `initial_*` value (or a button's `url` or `value`).
 
@@ -447,7 +447,7 @@ import { Modal } from "slack-blocks-to-jsx";
 | `onClose`                                                | `() => void`                            | X and close button                                  |
 | `theme`, `data`, `hooks`, `urlTransform`, `className`, `style` | same as [`Message`](#message-component-props) | `className`/`style` apply to the modal box   |
 
-**Submitting.** `onSubmit` gets `{ values }` shaped like Slack's `view_submission` `view.state.values`: `values[block_id][action_id]` holds each element's current value, untouched initial values included, unset ones as `null` (or `[]` for multi-selects), e.g. `{ type: "static_select", selected_option: { ... } }`. It covers selects, radios, checkboxes, and text, number, date and time inputs. Slack generates missing ids; this library cannot, so give elements a `block_id` (on the block) and an `action_id` to have them included. `view.submit_disabled` disables the submit button. Required fields are not validated: check `values` yourself.
+**Submitting.** `onSubmit` gets `{ values }` shaped like Slack's `view_submission` `view.state.values`: `values[block_id][action_id]` holds each element's current value, untouched initial values included, unset ones as `null` (or `[]` for multi-selects and checkboxes), e.g. `{ type: "static_select", selected_option: { ... } }`. It covers static and multi-static selects, radios, checkboxes, and text, email, url and number inputs, and date, time and datetime pickers; users, conversations, channels and external selects are not included. Slack generates missing ids; this library cannot, so give elements a `block_id` (on the block) and an `action_id` to have them included. `view.submit_disabled` disables the submit button. Required fields are not validated: check `values` yourself.
 
 ## Automatic Mention Replacement
 

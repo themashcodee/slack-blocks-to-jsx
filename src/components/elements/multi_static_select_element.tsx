@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { MultiStaticSelectElement as MultiStaticSelectElementType } from "../../types";
 import { useElementState, useGlobalData } from "../../store";
-import { useResettableState } from "../../utils";
+import {
+  preventEnterSubmit,
+  useResettableState,
+  isEventInside,
+  decodeSlackText,
+} from "../../utils";
 import { PlainText } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
@@ -33,24 +38,34 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   const { hooks } = useGlobalData();
   const root_ref = useRef<HTMLDivElement>(null);
   const trigger_ref = useRef<HTMLButtonElement>(null);
+  const search_ref = useRef<HTMLInputElement>(null);
+
+  // focus_on_load opens the popup (initial `visible`) and puts keyboard focus in its search field
+  useEffect(() => {
+    if (focus_on_load) search_ref.current?.focus();
+  }, [focus_on_load]);
 
   useEffect(() => {
     // Containment, not ids: see static_select_element.tsx.
     const handleClickOutside = (e: MouseEvent) => {
-      if (!root_ref.current?.contains(e.target as Node)) {
+      if (!isEventInside(e, root_ref.current)) {
         setVisible(false);
         setSearch("");
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
+    // the document the element lives in: a preview rendered into an iframe has its own
+    const doc = root_ref.current?.ownerDocument ?? document;
+    doc.addEventListener("mousedown", handleClickOutside);
 
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      doc.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
 
-  const allOptions = option_groups ? option_groups.flatMap((group) => group.options) : options;
+  const allOptions = option_groups
+    ? option_groups.flatMap((group) => group.options)
+    : (options ?? []);
 
   // The host may rebuild the options or lower max_selected_items without touching
   // initial_options: drop picks that no longer exist or no longer fit, for good.
@@ -60,7 +75,8 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   if (selected.length !== stored.length) setSelected(selected);
 
   // A blank label (Slack surveys use " ") is no accessible name; fall back to the placeholder.
-  const name = props.label?.trim() || placeholder?.text.trim() || "Select options";
+  const name =
+    props.label?.trim() || decodeSlackText(placeholder?.text ?? "").trim() || "Select options";
 
   // `refocus` when the focused node is about to unmount (Escape from inside the popup), so
   // keyboard focus lands on the trigger instead of the document body.
@@ -71,7 +87,7 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   };
 
   const filteredOptions = allOptions.filter((option) =>
-    option.text.text.toLowerCase().includes(search.toLowerCase()),
+    decodeSlackText(option.text.text).toLowerCase().includes(search.toLowerCase()),
   );
 
   const at_max = !!max_selected_items && selected.length >= max_selected_items;
@@ -83,17 +99,14 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
     if (add === selected.includes(value) || (add && at_max)) return;
     const next = add ? [...selected, value] : selected.filter((v) => v !== value);
     setSelected(next);
-    hooks.onAction?.({
-      type: "multi_static_select",
-      block_id: props.block_id,
-      action_id,
-      selected_options: next.flatMap((v) => allOptions.filter((option) => option.value === v)),
-    });
+    publish(entry(next));
+    hooks.onAction?.({ block_id: props.block_id, action_id, ...entry(next) });
   };
-  useElementState(props.block_id, action_id, {
+  const entry = (values: string[]) => ({
     type: "multi_static_select",
-    selected_options: selected.flatMap((v) => allOptions.filter((option) => option.value === v)),
+    selected_options: values.flatMap((v) => allOptions.filter((option) => option.value === v)),
   });
+  const publish = useElementState(props.block_id, action_id, entry(selected));
   const [ask, confirm_dialog] = useConfirm(
     confirm,
     apply,
@@ -111,11 +124,23 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
       ref={root_ref}
       id={action_id}
       className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary slack_blocks_to_jsx__multi_static_select_element"
+      // Tab past the last option moves focus out: the popup closes with it. Only a real focus
+      // destination counts; a click elsewhere is the mousedown listener's.
+      onBlur={(e) => {
+        if (visible && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node))
+          close();
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") close(true);
+        if (e.key === "Escape" && visible) {
+          // an open popup consumes Escape; once closed, Escape is the host's again
+          e.preventDefault();
+          e.stopPropagation();
+          close(true);
+        }
       }}
     >
       <input
+        ref={search_ref}
         type="text"
         value={search}
         onChange={(e) => {
@@ -123,12 +148,8 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
           setVisible(true);
         }}
         onClick={() => setVisible(true)}
-        onKeyDown={(e) => {
-          // Enter has no action here; never let it submit a host form (IME Enter excepted).
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-            e.preventDefault();
-          }
-        }}
+        // Enter has no action here; never let it submit a host form
+        onKeyDown={preventEnterSubmit}
         className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
         aria-label={`Search ${name}`}
       />

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { ConfirmDialogObject } from "../../types";
-import { TextObject } from "./text_object";
-import { merge_classes } from "../../utils";
+import { PlainText, TextObject } from "./text_object";
+import { activeElementOf, isEventInside, merge_classes } from "../../utils";
 
 type ConfirmDialogProps = {
   data: ConfirmDialogObject;
@@ -9,27 +9,99 @@ type ConfirmDialogProps = {
   onCancel: () => void;
 };
 
+let dialog_count = 0;
+
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
 export const ConfirmDialog = (props: ConfirmDialogProps) => {
   const { data, onConfirm, onCancel } = props;
   const { title, text, confirm, deny, style } = data;
+  const panel_ref = useRef<HTMLDivElement>(null);
+  const deny_ref = useRef<HTMLButtonElement>(null);
+  // The dialog only ever renders after a user interaction, never on the server, so a client-side
+  // id is hydration-safe and exists from the first render (useInstanceId has none on React 17
+  // until after mount, which would leave the dialog unnamed when it takes focus).
+  const [id] = useState(() => `sbtj-confirm-${++dialog_count}`);
+
+  // Focus moves into the dialog on open and back to the opener on close (when it still exists).
+  useEffect(() => {
+    // the panel's own root: inside a shadow root, document.activeElement is only the host
+    const opener = activeElementOf(panel_ref.current);
+    // the dialog's own cancel button, never whatever a link hook rendered in the message
+    const first = () => deny_ref.current?.focus();
+    first();
+    // Focus stays inside for the dialog's lifetime, even when something behind it calls
+    // .focus() (a block with focus_on_load mounted meanwhile, say).
+    const keep_inside = (e: FocusEvent) => {
+      if (!isEventInside(e, panel_ref.current)) first();
+    };
+    // Also on the panel's shadow root: a focus move between two elements inside the same shadow
+    // tree never reaches the document as a change.
+    const doc = panel_ref.current?.ownerDocument ?? document;
+    const root = panel_ref.current?.getRootNode();
+    const targets: Array<Document | ShadowRoot> =
+      root && root !== doc ? [doc, root as ShadowRoot] : [doc];
+    targets.forEach((t) => t.addEventListener("focusin", keep_inside as EventListener));
+    return () => {
+      targets.forEach((t) => t.removeEventListener("focusin", keep_inside as EventListener));
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
+
+  // Escape cancels; Tab cycles between the dialog's own buttons, so nothing behind it (such as a
+  // modal's Submit) is reachable while a choice is pending.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      // only this dialog: not also a host <dialog> (or anything else) Escape would close
+      e.preventDefault();
+      return onCancel();
+    }
+    if (e.key !== "Tab") return;
+    // every tabbable in the dialog (a link in the message too), in DOM order
+    // ...skipping what the host took out of the tab order (tabIndex -1), disabled or hidden
+    const items = Array.from(
+      panel_ref.current?.querySelectorAll<HTMLElement>(TABBABLE) ?? [],
+    ).filter(
+      (el) => el.tabIndex >= 0 && !el.hasAttribute("disabled") && !el.closest("[hidden], [inert]"),
+    );
+    const i = items.indexOf(activeElementOf(panel_ref.current) as HTMLElement);
+    const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i + 1) % items.length;
+    e.preventDefault();
+    items[next]?.focus();
+  };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center slack_blocks_to_jsx__confirm_dialog"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-    >
-      <div className="absolute inset-0 bg-black bg-opacity-50 dark:bg-opacity-70" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center slack_blocks_to_jsx__confirm_dialog">
+      {/* the backdrop covers the viewport, so it is what an outside click lands on */}
+      <div
+        className="absolute inset-0 bg-black bg-opacity-50 dark:bg-opacity-70"
+        onClick={onCancel}
+      />
 
-      <div className="relative z-10 w-full max-w-[400px] bg-white dark:bg-dark-bg-secondary rounded-lg shadow-lg border border-gray-primary dark:border-dark-border">
+      <div
+        ref={panel_ref}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-text`}
+        onKeyDown={onKeyDown}
+        className="relative z-10 w-full max-w-[400px] bg-white dark:bg-dark-bg-secondary rounded-lg shadow-lg border border-gray-primary dark:border-dark-border"
+      >
         <div className="px-5 pt-4 pb-3 border-b border-gray-primary dark:border-dark-border">
-          <div className="font-semibold text-black-primary dark:text-dark-text-primary">
-            <TextObject data={title} />
+          <div
+            id={`${id}-title`}
+            className="font-semibold text-black-primary dark:text-dark-text-primary"
+          >
+            <PlainText data={title} />
           </div>
         </div>
 
-        <div className="px-5 py-4 text-small text-black-primary dark:text-dark-text-primary">
+        <div
+          id={`${id}-text`}
+          className="px-5 py-4 text-small text-black-primary dark:text-dark-text-primary"
+        >
           <TextObject data={text} />
         </div>
 
@@ -37,9 +109,10 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
           <button
             type="button"
             className="px-3 py-1.5 text-small font-semibold rounded border border-black-primary.3 dark:border-dark-border text-black-primary dark:text-dark-text-primary hover:bg-gray-100 dark:hover:bg-dark-bg-secondary"
+            ref={deny_ref}
             onClick={onCancel}
           >
-            <TextObject data={deny} />
+            <PlainText data={deny} />
           </button>
 
           <button
@@ -52,7 +125,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
             ])}
             onClick={onConfirm}
           >
-            <TextObject data={confirm} />
+            <PlainText data={confirm} />
           </button>
         </div>
       </div>

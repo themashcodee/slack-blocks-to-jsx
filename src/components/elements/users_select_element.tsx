@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UsersSelectElement as UsersSelectElementType } from "../../types";
 import { useGlobalData } from "../../store";
+import { preventEnterSubmit } from "../../utils";
 import { TextObject } from "../composition_objects/text_object";
 
 type TextObjectProps = {
@@ -127,6 +128,7 @@ export const UsersSelectElement = (props: TextObjectProps) => {
         onChange={(e) => setSearch(e.currentTarget.value)}
         className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
         tabIndex={-1}
+        onKeyDown={preventEnterSubmit}
         aria-label="Select an item"
       />
 

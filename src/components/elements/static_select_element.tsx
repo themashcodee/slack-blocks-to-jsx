@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StaticSelectElement as StaticSelectElementType } from "../../types";
 import { useElementState, useGlobalData } from "../../store";
-import { merge_classes, useResettableState } from "../../utils";
+import {
+  merge_classes,
+  preventEnterSubmit,
+  useResettableState,
+  isEventInside,
+  decodeSlackText,
+} from "../../utils";
 import { PlainText } from "../composition_objects/text_object";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
@@ -18,25 +24,33 @@ export const StaticSelectElement = (props: TextObjectProps) => {
   const [visible, setVisible] = useState(focus_on_load ?? false);
   const [search, setSearch] = useState("");
   const initial_value = initial_option && "value" in initial_option ? initial_option.value : "";
-  const [selected, setSelected] = useResettableState(initial_value, initial_value);
+  const [stored, setSelected] = useResettableState(initial_value, initial_value);
   const { hooks } = useGlobalData();
   const root_ref = useRef<HTMLDivElement>(null);
   const trigger_ref = useRef<HTMLButtonElement>(null);
+  const search_ref = useRef<HTMLInputElement>(null);
+
+  // focus_on_load opens the popup (initial `visible`) and puts keyboard focus in its search field
+  useEffect(() => {
+    if (focus_on_load) search_ref.current?.focus();
+  }, [focus_on_load]);
 
   useEffect(() => {
     // Containment, not ids: a mousedown on an option's text used to close the popup before the
     // option's click could fire, and fixed ids collide between several selects.
     const handleClickOutside = (e: MouseEvent) => {
-      if (!root_ref.current?.contains(e.target as Node)) {
+      if (!isEventInside(e, root_ref.current)) {
         setVisible(false);
         setSearch("");
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
+    // the document the element lives in: a preview rendered into an iframe has its own
+    const doc = root_ref.current?.ownerDocument ?? document;
+    doc.addEventListener("mousedown", handleClickOutside);
 
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      doc.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
 
@@ -44,21 +58,26 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     if (option_groups && option_groups.length > 0) {
       return option_groups.flatMap((group) => group.options);
     }
-    return options;
+    return options ?? [];
   }, [options, option_groups]);
 
+  // A removed option is dropped for good, so it cannot come back selected if restored later.
+  const selected = allOptions.some((o) => o.value === stored) ? stored : "";
+  if (selected !== stored) setSelected(selected);
+
   const filteredOptions = allOptions.filter((option) => {
-    return option.text.text.toLowerCase().includes(search.toLowerCase());
+    return decodeSlackText(option.text.text).toLowerCase().includes(search.toLowerCase());
   });
 
   const selected_option = allOptions.find((option) => option.value === selected);
-  useElementState(props.block_id, action_id, {
+  const publish = useElementState(props.block_id, action_id, {
     type: "static_select",
     selected_option: selected_option ?? null,
   });
 
   // A blank label (Slack surveys use " ") is no accessible name; fall back to the placeholder.
-  const name = props.label?.trim() || placeholder?.text.trim() || "Pick an option";
+  const name =
+    props.label?.trim() || decodeSlackText(placeholder?.text ?? "").trim() || "Pick an option";
 
   // The query is transient: closing or choosing clears it so the committed selection shows again.
   // `refocus` when the focused node (an option, Escape inside the popup, the confirm dialog) is
@@ -76,6 +95,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     const option = allOptions.find((o) => o.value === value);
     if (!option) return;
     setSelected(value);
+    publish({ type: "static_select", selected_option: option });
     hooks.onAction?.({
       type: "static_select",
       block_id: props.block_id,
@@ -99,7 +119,12 @@ export const StaticSelectElement = (props: TextObjectProps) => {
       key={key}
       aria-current={option.value === selected ? "true" : undefined}
       className="w-full text-left h-7 px-6 flex items-center select-none cursor-pointer hover:bg-blue-primary hover:text-white-primary dark:hover:bg-dark-link focus:bg-blue-primary focus:text-white-primary focus:outline-none"
-      onClick={() => ask(option.value)}
+      // Close and focus the trigger first: the option unmounts, and the confirm dialog (rendered
+      // outside the select) must return focus to something that still exists.
+      onClick={() => {
+        close(true);
+        ask(option.value);
+      }}
     >
       <PlainText data={option.text} />
     </button>
@@ -111,23 +136,31 @@ export const StaticSelectElement = (props: TextObjectProps) => {
         ref={root_ref}
         id={action_id}
         className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary"
+        // Tab past the last option moves focus out: the popup closes with it. Only a real focus
+        // destination counts; a click elsewhere is the mousedown listener's.
+        onBlur={(e) => {
+          if (visible && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node))
+            close();
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Escape") close(true);
+          if (e.key === "Escape" && visible) {
+            // an open popup consumes Escape; once closed, Escape is the host's again
+            e.preventDefault();
+            e.stopPropagation();
+            close(true);
+          }
         }}
       >
         <input
+          ref={search_ref}
           type="text"
           value={search}
           onChange={(e) => {
             setSearch(e.currentTarget.value);
             setVisible(true);
           }}
-          onKeyDown={(e) => {
-            // Enter has no action here; never let it submit a host form (IME Enter excepted).
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-              e.preventDefault();
-            }
-          }}
+          // Enter has no action here; never let it submit a host form
+          onKeyDown={preventEnterSubmit}
           className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
           aria-label={`Search ${name}`}
         />
@@ -185,13 +218,15 @@ export const StaticSelectElement = (props: TextObjectProps) => {
             <div className="flex flex-col">
               {option_groups && option_groups.length > 0
                 ? option_groups.map((group, gi) => (
-                    <div key={gi} role="group" aria-label={group.label.text}>
+                    <div key={gi} role="group" aria-label={decodeSlackText(group.label.text)}>
                       <div className="px-6 py-1 text-xs font-semibold text-black-secondary dark:text-dark-text-secondary uppercase">
                         <PlainText data={group.label} />
                       </div>
                       {group.options
                         .filter((option) =>
-                          option.text.text.toLowerCase().includes(search.toLowerCase()),
+                          decodeSlackText(option.text.text)
+                            .toLowerCase()
+                            .includes(search.toLowerCase()),
                         )
                         .map((option, i) => renderOption(option, `${gi}-${i}`))}
                     </div>

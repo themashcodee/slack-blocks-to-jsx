@@ -1,5 +1,7 @@
-import { getElementComponent } from "..";
+import { Fragment } from "react";
+import { elementKey, getElementComponent } from "..";
 import { InputBlock } from "../../types";
+import { decodeSlackText } from "../../utils";
 import { PlainText, TextObject } from "../composition_objects";
 
 type InputProps = {
@@ -12,7 +14,13 @@ const TEXT_INPUTS = ["plain_text_input", "email_text_input", "url_text_input", "
 export const Input = (props: InputProps) => {
   const { element: given_element, label, block_id, hint, optional, dispatch_action } = props.data;
 
-  const element = given_element ? getElementComponent(given_element, block_id, label.text) : null;
+  // Keyed by action_id like actions-block children: a different element in the same block is a
+  // new field, never one that inherits the previous field's typed value.
+  const element = given_element ? (
+    <Fragment key={elementKey(given_element, 0)}>
+      {getElementComponent(given_element, block_id, decodeSlackText(label.text))}
+    </Fragment>
+  ) : null;
 
   // Slack shows the enter hint only when enter actually dispatches an action. Here it is Slack's
   // visual hint only: the renderer has no Enter action (onAction reports every change instead).

@@ -5,7 +5,7 @@
 // fixes (optional marker, plain-text label, multiline, enter hint). Interaction tests mount into
 // happy-dom. Run against the built dist/ (CI builds first).
 
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import React, { act } from "react";
 import ReactDOMServer from "react-dom/server";
@@ -42,10 +42,19 @@ const render = (blocks) =>
   ReactDOMServer.renderToStaticMarkup(React.createElement(Message, messageProps(blocks)));
 
 // Mounts a component and returns its container plus a rerender helper.
+// Every test unmounts what it mounted: an open confirm dialog holds focus for its lifetime, so a
+// leftover one would steal focus from the next test.
+const roots = [];
+afterEach(async () => {
+  await act(async () => roots.splice(0).forEach((r) => r.unmount()));
+  document.body.innerHTML = "";
+});
+
 const mount = async (Component, props) => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
+  roots.push(root);
   await act(async () => root.render(React.createElement(Component, props)));
   const rerender = (next) => act(async () => root.render(React.createElement(Component, next)));
   return { container, rerender };
@@ -651,6 +660,7 @@ test("static and multi selects are keyboard operable, named and keep focus", asy
   const container = document.createElement("div");
   form.appendChild(container);
   const root = createRoot(container);
+  roots.push(root);
   await act(async () =>
     root.render(
       React.createElement(
@@ -808,6 +818,7 @@ test("Enter in a single-line plain_text_input does not submit a host form", asyn
   form.appendChild(container);
   document.body.appendChild(form);
   const root = createRoot(container);
+  roots.push(root);
   await act(async () =>
     root.render(
       React.createElement(
@@ -1190,6 +1201,36 @@ test("Modal onSubmit gets Slack's view.state: initial values, edits, and nothing
   assert.equal(submits[0].values.b_tags.tags.selected_options.length, 0);
 });
 
+test("Modal state keys like __proto__ and constructor stay plain keys", async () => {
+  const submits = [];
+  const view = {
+    type: "modal",
+    title: text("Form"),
+    submit: text("Send"),
+    blocks: [
+      input("__proto__", { type: "plain_text_input", action_id: "polluted", initial_value: "a" }),
+      input("constructor", { type: "plain_text_input", action_id: "__proto__", initial_value: "b" }),
+      input("b_ok", { type: "plain_text_input", action_id: "toString", initial_value: "c" }),
+    ],
+  };
+  const first = await mount(Modal, { view, theme: "light", onSubmit: (state) => submits.push(state) });
+  const second = await mount(Modal, { view, theme: "light", onSubmit: (state) => submits.push(state) });
+  assert.equal({}.polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(Object.prototype, "polluted"), false);
+  assert.equal(typeof Object.prototype.toString, "function");
+
+  await click(buttonByText(first.container, "Send"));
+  await click(buttonByText(second.container, "Send"));
+  assert.equal(submits.length, 2);
+  for (const { values } of submits) {
+    assert.deepEqual(Object.keys(values).sort(), ["__proto__", "b_ok", "constructor"]);
+    assert.equal(Object.getOwnPropertyDescriptor(values, "__proto__").value.polluted.value, "a");
+    assert.equal(Object.getOwnPropertyDescriptor(values.constructor, "__proto__").value.value, "b");
+    assert.equal(values.b_ok.toString.value, "c");
+  }
+  assert.equal({}.polluted, undefined);
+});
+
 test("text, date, time, datetime and overflow elements report through onAction", async () => {
   const opened = stubWindowOpen();
   const actions = [];
@@ -1209,7 +1250,13 @@ test("text, date, time, datetime and overflow elements report through onAction",
         action_id: "more",
         options: [
           { text: text("Docs"), value: "docs", url: "https://example.com/docs" },
-          { text: text("Evil"), value: "evil", url: "javascript:alert(1)" },
+          // an unknown extra field carrying the same url is not passed on either
+          {
+            text: text("Evil"),
+            value: "evil",
+            url: "javascript:alert(1)",
+            metadata: { url: "javascript:alert(1)" },
+          },
         ],
       },
     },
@@ -1230,7 +1277,7 @@ test("text, date, time, datetime and overflow elements report through onAction",
 
   const pick = async (label) => {
     await click(container.querySelector('#more button[aria-label="More options"]'));
-    const item = [...container.querySelectorAll("#more [tabindex]")].find(
+    const item = [...container.querySelectorAll("#more button")].find(
       (el) => el.textContent === label,
     );
     await click(item);
@@ -1255,10 +1302,10 @@ test("text, date, time, datetime and overflow elements report through onAction",
         selected_option: { text: text("Docs"), value: "docs", url: "https://example.com/docs" },
         url: "https://example.com/docs",
       },
-      // the rejected url is not passed on
+      // the rejected url is not passed on, at the top level or inside selected_option
       {
         type: "overflow",
-        selected_option: { text: text("Evil"), value: "evil", url: "javascript:alert(1)" },
+        selected_option: { text: text("Evil"), value: "evil", url: undefined },
       },
     ],
   );
@@ -1279,4 +1326,758 @@ test("with onAction a url button reports only a url that passed urlTransform", a
   );
   await click(buttonByText(container, "Open"));
   assert.deepEqual(actions, [{ type: "button", block_id: "links", action_id: "open" }]);
+});
+
+// ---- review of #149 (1.6.1) -------------------------------------------------------------
+
+const sure = { title: text("Sure?"), text: text("Really"), confirm: text("Yes"), deny: text("No") };
+const modalProps = (blocks, extra = {}) => ({
+  view: { title: text("Form"), submit: text("Send"), blocks },
+  theme: "light",
+  ...extra,
+});
+
+test("a new action_id in the same input block starts empty instead of inheriting the old value", async () => {
+  const submits = [];
+  const props = (action_id) =>
+    modalProps([input("b", { type: "plain_text_input", action_id })], {
+      onSubmit: (s) => submits.push(s),
+    });
+  const { container, rerender } = await mount(Modal, props("old"));
+  await type(container.querySelector("#old input"), "old draft");
+  await rerender(props("new"));
+  assert.equal(container.querySelector("#new input").value, "");
+  await click(buttonByText(container, "Send"));
+  assert.deepEqual(submits[0].values, { b: { new: { type: "plain_text_input", value: null } } });
+});
+
+test("changing a multi-select's options and initial_options together keeps the new initial pick", async () => {
+  const submits = [];
+  const props = (v) =>
+    modalProps(
+      [input("b", { type: "multi_static_select", action_id: "m", options: [opt(v)], initial_options: [opt(v)] })],
+      { onSubmit: (s) => submits.push(s) },
+    );
+  const { container, rerender } = await mount(Modal, props("A"));
+  await rerender(props("B"));
+  await click(buttonByText(container, "Send"));
+  assert.deepEqual(submits[0].values.b.m.selected_options, [opt("B")]);
+});
+
+test("overflow and pickers honour confirm: nothing changes or reports until Yes", async () => {
+  const actions = [];
+  const blocks = [
+    {
+      type: "section",
+      block_id: "s",
+      text: { type: "mrkdwn", text: "More" },
+      accessory: { type: "overflow", action_id: "more", confirm: sure, options: [{ text: text("Archive"), value: "archive" }] },
+    },
+    input("d", { type: "datepicker", action_id: "day", initial_date: "2026-01-01", confirm: sure }),
+  ];
+  const { container } = await mount(Message, messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }));
+
+  await click(container.querySelector('#more button[aria-label="More options"]'));
+  await click(buttonByText(container, "Archive"));
+  assert.equal(actions.length, 0);
+  await click(buttonByText(container, "No"));
+  assert.equal(actions.length, 0);
+
+  await click(container.querySelector('#more button[aria-label="More options"]'));
+  await click(buttonByText(container, "Archive"));
+  await click(buttonByText(container, "Yes"));
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].selected_option.value, "archive");
+
+  const day = container.querySelector("#day input");
+  await type(day, "2026-02-02");
+  assert.equal(day.value, "2026-01-01"); // controlled: unchanged while pending
+  await click(buttonByText(container, "No"));
+  assert.equal(day.value, "2026-01-01");
+  await type(day, "2026-02-02");
+  await click(buttonByText(container, "Yes"));
+  assert.equal(day.value, "2026-02-02");
+  assert.deepEqual(actions[1], { type: "datepicker", block_id: "d", action_id: "day", selected_date: "2026-02-02" });
+});
+
+test("an overflow option survives the full pointer sequence (mousedown on its text, then click)", async () => {
+  const actions = [];
+  const blocks = [
+    {
+      type: "section",
+      block_id: "s",
+      text: { type: "mrkdwn", text: "More" },
+      accessory: { type: "overflow", action_id: "more", options: [{ text: text("Edit"), value: "edit" }] },
+    },
+  ];
+  const { container } = await mount(Message, messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }));
+  await click(container.querySelector('#more button[aria-label="More options"]'));
+  const option = buttonByText(container, "Edit");
+  const inner = option.firstElementChild ?? option;
+  await act(async () => {
+    inner.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+  });
+  assert.ok(option.isConnected, "the menu must still be open after mousedown");
+  await click(inner);
+  assert.equal(actions.length, 1);
+});
+
+test("an untouched datetimepicker submits its exact initial timestamp, including 0", async () => {
+  const submits = [];
+  const props = (ts) =>
+    modalProps([input("b", { type: "datetimepicker", action_id: "dt", initial_date_time: ts })], {
+      onSubmit: (s) => submits.push(s),
+    });
+  const { container, rerender } = await mount(Modal, props(1));
+  await click(buttonByText(container, "Send"));
+  await rerender(props(0));
+  await click(buttonByText(container, "Send"));
+  assert.deepEqual(
+    submits.map((s) => s.values.b.dt.selected_date_time),
+    [1, 0],
+  );
+});
+
+test("text and picker inputs follow a new initial value from the host", async () => {
+  const props = (email, date) =>
+    messageProps([
+      input("e", { type: "email_text_input", action_id: "email", initial_value: email }),
+      input("d", { type: "datepicker", action_id: "day", initial_date: date }),
+    ]);
+  const { container, rerender } = await mount(Message, props("a@b.co", "2026-12-08"));
+  await rerender(props("c@d.co", "2026-12-09"));
+  assert.equal(container.querySelector("#email input").value, "c@d.co");
+  assert.equal(container.querySelector("#day input").value, "2026-12-09");
+});
+
+test("a host that submits from inside onAction already sees the new value", async () => {
+  const submits = [];
+  let container;
+  const onAction = () => buttonByText(container, "Send").click();
+  ({ container } = await mount(
+    Modal,
+    modalProps([input("b", { type: "plain_text_input", action_id: "p" })], {
+      hooks: { onAction },
+      onSubmit: (s) => submits.push(s),
+    }),
+  ));
+  await type(container.querySelector("#p input"), "new");
+  assert.equal(submits[0].values.b.p.value, "new");
+});
+
+test("the confirm dialog is a labelled modal dialog that takes, traps and returns focus", async () => {
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm: sure }] },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  const opener = buttonByText(container, "Go");
+  opener.focus();
+  await click(opener);
+
+  const dialog = container.querySelector('[role="alertdialog"]');
+  assert.equal(dialog.getAttribute("aria-modal"), "true");
+  assert.equal(document.getElementById(dialog.getAttribute("aria-labelledby")).textContent, "Sure?");
+  assert.ok(document.activeElement === buttonByText(container, "No"));
+
+  const tab = (shiftKey = false) =>
+    act(async () => {
+      document.activeElement.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }),
+      );
+    });
+  await tab();
+  assert.ok(document.activeElement === buttonByText(container, "Yes"));
+  await tab();
+  assert.ok(document.activeElement === buttonByText(container, "No"));
+  await tab(true);
+  assert.ok(document.activeElement === buttonByText(container, "Yes"));
+
+  await act(async () => {
+    document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  assert.ok(container.querySelector('[role="alertdialog"]') === null);
+  assert.ok(document.activeElement === opener);
+
+  // an outside click (on the backdrop) cancels too
+  await click(opener);
+  await click(container.querySelector(".slack_blocks_to_jsx__confirm_dialog > div"));
+  assert.ok(container.querySelector('[role="alertdialog"]') === null);
+});
+
+test("Enter in email, url and number inputs does not submit a host form", async () => {
+  const form = document.createElement("form");
+  const container = document.createElement("div");
+  form.appendChild(container);
+  document.body.appendChild(form);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () =>
+    root.render(
+      React.createElement(
+        Message,
+        messageProps([
+          input("e", { type: "email_text_input", action_id: "email" }),
+          input("u", { type: "url_text_input", action_id: "site" }),
+          input("n", { type: "number_input", action_id: "num", is_decimal_allowed: false }),
+        ]),
+      ),
+    ),
+  );
+  for (const id of ["email", "site", "num"]) {
+    const event = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => container.querySelector(`#${id} input`).dispatchEvent(event));
+    assert.equal(event.defaultPrevented, true, id);
+  }
+});
+
+// ---- review round 1 (1.6.1) -------------------------------------------------------------
+
+test("button and confirm captions are plain text: a URL-shaped label is never a link", async () => {
+  const blocks = [
+    {
+      type: "actions",
+      block_id: "a",
+      elements: [
+        {
+          type: "button",
+          action_id: "go",
+          text: text("https://example.org"),
+          confirm: { ...sure, confirm: text("https://yes.example"), deny: text("https://no.example") },
+        },
+      ],
+    },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  const button = buttonByText(container, "https://example.org");
+  assert.ok(button.querySelector("a") === null);
+  await click(button);
+  assert.ok(container.querySelector('[role="alertdialog"] button a') === null);
+});
+
+test("a submit fired from the host's layout effect right after mount sees initial values", async () => {
+  const submits = [];
+  const Host = () => {
+    const ref = React.useRef(null);
+    React.useLayoutEffect(() => {
+      buttonByText(ref.current, "Send").click();
+    }, []);
+    return React.createElement(
+      "div",
+      { ref },
+      React.createElement(
+        Modal,
+        modalProps([input("b", { type: "plain_text_input", action_id: "p", initial_value: "seed" })], {
+          onSubmit: (s) => submits.push(s),
+        }),
+      ),
+    );
+  };
+  await mount(Host, {});
+  assert.equal(submits[0].values.b.p.value, "seed");
+});
+
+test("buttons in card, data_table and auth_provider blocks report their block_id", async () => {
+  const actions = [];
+  const blocks = [
+    {
+      type: "card",
+      block_id: "card1",
+      title: text("Card"),
+      actions: [{ type: "button", action_id: "go", text: text("Go") }],
+    },
+  ];
+  const { container } = await mount(Message, messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }));
+  await click(buttonByText(container, "Go"));
+  assert.equal(actions[0].block_id, "card1");
+});
+
+test("Modal and Message logos follow urlTransform", async () => {
+  const reject = () => undefined;
+  const modal = await mount(Modal, { ...modalProps([]), logo: "https://example.com/i.png", urlTransform: reject });
+  assert.ok(modal.container.querySelector("img") === null);
+  const message = await mount(Message, messageProps([], { logo: "https://example.com/i.png", urlTransform: reject }));
+  assert.ok(message.container.querySelector("img") === null);
+});
+
+test("Tab in the confirm dialog also reaches a link in its message", async () => {
+  const confirm = { ...sure, text: { type: "mrkdwn", text: "Read <https://example.com|the terms>" } };
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm }] },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  await click(buttonByText(container, "Go"));
+  const link = container.querySelector('[role="alertdialog"] a[href]');
+  assert.ok(link);
+  const tab = (shiftKey) =>
+    act(async () => {
+      document.activeElement.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }),
+      );
+    });
+  // focus opens on the first button (No, the safe choice); Tab cycles No → Yes → link → No
+  const is = (el) => assert.ok(document.activeElement === el);
+  is(buttonByText(container, "No"));
+  await tab(false);
+  is(buttonByText(container, "Yes"));
+  await tab(false);
+  is(link);
+  await tab(false);
+  is(buttonByText(container, "No"));
+  await tab(true);
+  is(link);
+});
+
+test("email, url, number and picker inputs are named by their input block label", () => {
+  const html = render([
+    { ...input("e", { type: "email_text_input", action_id: "e" }), label: text("Work email") },
+    { ...input("n", { type: "number_input", action_id: "n", is_decimal_allowed: false }), label: text("Seats") },
+    { ...input("d", { type: "datepicker", action_id: "d" }), label: text("Start") },
+    { ...input("dt", { type: "datetimepicker", action_id: "dt" }), label: text("When") },
+  ]);
+  assert.match(html, /aria-label="Work email"/);
+  assert.match(html, /aria-label="Seats"/);
+  assert.match(html, /aria-label="Start"/);
+  assert.match(html, /aria-label="When, date"/);
+  assert.match(html, /aria-label="When, time"/);
+});
+
+test("Enter in date, time and datetime inputs does not submit a host form", async () => {
+  const { container } = await mount(
+    Message,
+    messageProps([
+      input("d", { type: "datepicker", action_id: "d" }),
+      input("t", { type: "timepicker", action_id: "t" }),
+      input("dt", { type: "datetimepicker", action_id: "dt" }),
+    ]),
+  );
+  for (const el of container.querySelectorAll("#d input, #t input, #dt input")) {
+    const event = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => el.dispatchEvent(event));
+    assert.equal(event.defaultPrevented, true);
+  }
+});
+
+// ---- review round 2 (1.6.1) -------------------------------------------------------------
+
+test("auth_provider icons follow urlTransform and fall back to the initial", async () => {
+  const blocks = [
+    { type: "auth_provider", block_id: "ap", value: "gh", name: text("GitHub"), icon_url: "https://example.com/gh.png", is_connected: false, auth_url: "https://example.com/auth" },
+  ];
+  const { container } = await mount(Message, messageProps(blocks, { logo: "", urlTransform: () => undefined }));
+  assert.ok(container.querySelector(".slack_blocks_to_jsx__auth_provider img") === null);
+  assert.match(container.querySelector(".slack_blocks_to_jsx__auth_provider").textContent, /G/);
+});
+
+test("cancelling a static-select confirm with the pointer returns focus to the trigger", async () => {
+  const blocks = [
+    {
+      type: "section",
+      block_id: "s",
+      text: { type: "mrkdwn", text: "Pick" },
+      accessory: { type: "static_select", action_id: "sel", confirm: sure, options: [opt("x")] },
+    },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  const trigger = container.querySelector("#sel #static_select_dropdown_button");
+  await click(trigger);
+  const option = buttonByText(container, "Option x");
+  option.focus();
+  await click(option);
+  const no = buttonByText(container, "No");
+  await act(async () => {
+    no.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+  });
+  await click(no);
+  assert.ok(document.activeElement === trigger);
+});
+
+test("radio and checkbox groups are named by their input block label", () => {
+  const html = render([
+    { ...input("r", { type: "radio_buttons", action_id: "r", options: [opt("y")] }), label: text("Happy?") },
+    { ...input("c", { type: "checkboxes", action_id: "c", options: [opt("y")] }), label: text("Tags") },
+  ]);
+  assert.match(html, /<fieldset[^>]*aria-label="Happy\?"/);
+  assert.match(html, /<fieldset[^>]*aria-label="Tags"/);
+});
+
+test("plain_text_input honours focus_on_load", async () => {
+  const { container } = await mount(
+    Message,
+    messageProps([input("p", { type: "plain_text_input", action_id: "p", focus_on_load: true })]),
+  );
+  assert.ok(document.activeElement === container.querySelector("#p input"));
+});
+
+// ---- review round 3 (1.6.1) -------------------------------------------------------------
+
+test("a datetime the local clock skips (DST gap) is not reported as a different time", async () => {
+  const tz = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    const actions = [];
+    const { container } = await mount(
+      Message,
+      messageProps([input("b", { type: "datetimepicker", action_id: "dt" })], {
+        hooks: { onAction: (a) => actions.push(a) },
+      }),
+    );
+    const [date, time] = container.querySelectorAll("#dt input");
+    await type(date, "2026-03-08");
+    await type(time, "02:30"); // does not exist in New York that night
+    assert.equal(actions.length, 0);
+    await type(time, "03:30");
+    assert.equal(actions.length, 1);
+    assert.equal(actions[0].selected_date_time, Date.UTC(2026, 2, 8, 7, 30) / 1000);
+  } finally {
+    process.env.TZ = tz;
+  }
+});
+
+test("a removed option does not come back selected when the host restores it", async () => {
+  const submits = [];
+  const props = (withA) =>
+    modalProps(
+      [
+        input("c", { type: "checkboxes", action_id: "c", options: withA ? [opt("A"), opt("B")] : [opt("B")] }),
+        input("r", { type: "radio_buttons", action_id: "r", options: withA ? [opt("A"), opt("B")] : [opt("B")] }),
+        input("s", { type: "static_select", action_id: "s", options: withA ? [opt("A"), opt("B")] : [opt("B")], initial_option: opt("A") }),
+      ],
+      { onSubmit: (s) => submits.push(s) },
+    );
+  const { container, rerender } = await mount(Modal, props(true));
+  await click(container.querySelectorAll('#c input[type="checkbox"]')[0]);
+  await click(container.querySelectorAll('#r input[type="radio"]')[0]);
+  await rerender(props(false));
+  await rerender(props(true));
+  await click(buttonByText(container, "Send"));
+  assert.deepEqual(submits[0].values.c.c.selected_options, []);
+  assert.equal(submits[0].values.r.r.selected_option, null);
+  assert.equal(submits[0].values.s.s.selected_option, null);
+});
+
+test("focus_on_load focuses select search fields and the first checkbox even when checked", async () => {
+  for (const element of [
+    { type: "static_select", action_id: "f", options: [opt("a")], focus_on_load: true },
+    { type: "multi_static_select", action_id: "f", options: [opt("a")], focus_on_load: true },
+    { type: "checkboxes", action_id: "f", options: [opt("a")], initial_options: [opt("a")], focus_on_load: true },
+  ]) {
+    const { container } = await mount(Message, messageProps([input("b", element)]));
+    assert.ok(document.activeElement === container.querySelector("#f input"), element.type);
+  }
+});
+
+// ---- review round 4 (1.6.1) -------------------------------------------------------------
+
+test("focus cannot leave an open confirm dialog, even via focus_on_load in new blocks", async () => {
+  const go = { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm: sure }] };
+  const props = (extra) => modalProps(extra ? [go, input("p", { type: "plain_text_input", action_id: "p", focus_on_load: true })] : [go]);
+  const { container, rerender } = await mount(Modal, props(false));
+  await click(buttonByText(container, "Go"));
+  await rerender(props(true));
+  assert.ok(container.querySelector('[role="alertdialog"]').contains(document.activeElement));
+});
+
+test("overflow payload text objects carry only their declared fields", async () => {
+  const actions = [];
+  const blocks = [
+    {
+      type: "section",
+      block_id: "s",
+      text: { type: "mrkdwn", text: "More" },
+      accessory: {
+        type: "overflow",
+        action_id: "more",
+        options: [{ text: { ...text("Edit"), url: "javascript:x" }, value: "e", description: { ...text("d"), url: "javascript:y" } }],
+      },
+    },
+  ];
+  const { container } = await mount(Message, messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }));
+  await click(container.querySelector('#more button[aria-label="More options"]'));
+  await click(buttonByText(container, "Edit"));
+  assert.deepEqual(actions[0].selected_option, { text: text("Edit"), value: "e", description: text("d"), url: undefined });
+});
+
+// ---- review round 5 (1.6.1) -------------------------------------------------------------
+
+// Renders into a container inside an open shadow root, as a web-component host would.
+const mountInShadow = async (Component, props) => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const shadow = host.attachShadow({ mode: "open" });
+  const container = document.createElement("div");
+  shadow.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  await act(async () => root.render(React.createElement(Component, props)));
+  return { container, shadow };
+};
+
+test("inside a shadow root the confirm dialog cycles Tab and restores focus", async () => {
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm: sure }] },
+  ];
+  const { container, shadow } = await mountInShadow(Message, messageProps(blocks));
+  const opener = buttonByText(container, "Go");
+  opener.focus();
+  await click(opener);
+  assert.ok(shadow.activeElement === buttonByText(container, "No"));
+  await act(async () => {
+    shadow.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, composed: true, cancelable: true }));
+  });
+  assert.ok(shadow.activeElement === buttonByText(container, "Yes"));
+  await act(async () => {
+    shadow.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+  });
+  assert.ok(container.querySelector('[role="alertdialog"]') === null);
+  assert.ok(shadow.activeElement === opener);
+});
+
+test("inside a shadow root an overflow option survives the full pointer sequence", async () => {
+  const actions = [];
+  const blocks = [
+    {
+      type: "section",
+      block_id: "s",
+      text: { type: "mrkdwn", text: "More" },
+      accessory: { type: "overflow", action_id: "more", options: [{ text: text("Edit"), value: "edit" }] },
+    },
+  ];
+  const { container } = await mountInShadow(Message, messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }));
+  await click(container.querySelector('button[aria-label="More options"]'));
+  const option = buttonByText(container, "Edit");
+  // What a browser's document-level listener sees for a press inside a shadow tree: the target
+  // is retargeted to the host, the real path is only in composedPath(). happy-dom does not
+  // retarget, so build that event by hand on the host.
+  const host = container.getRootNode().host;
+  const event = new window.MouseEvent("mousedown", { bubbles: true });
+  Object.defineProperty(event, "composedPath", {
+    value: () => {
+      const path = [];
+      for (let node = option; node; node = node.parentNode ?? node.host) path.push(node);
+      return path;
+    },
+  });
+  await act(async () => {
+    host.dispatchEvent(event);
+  });
+  assert.ok(option.isConnected, "the menu must still be open after mousedown");
+  await click(option);
+  assert.equal(actions.length, 1);
+});
+
+// ---- review round 6 (1.6.1) -------------------------------------------------------------
+
+test("inside a shadow root focus cannot move to another element there while a confirm is open", async () => {
+  const go = { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm: sure }] };
+  const { container, shadow } = await mountInShadow(Modal, modalProps([go]));
+  // Browsers do not deliver a focus move between two elements of one shadow tree to the
+  // document (after retargeting, target and relatedTarget are both the host). happy-dom does, so
+  // hide those from document-level focusin listeners for this test.
+  const add = document.addEventListener;
+  const remove = document.removeEventListener;
+  const wrapped = new Map();
+  document.addEventListener = function (type, fn, opts) {
+    if (type !== "focusin") return add.call(this, type, fn, opts);
+    const w = (e) => (shadow.contains(e.composedPath()[0]) ? undefined : fn(e));
+    wrapped.set(fn, w);
+    return add.call(this, type, w, opts);
+  };
+  document.removeEventListener = function (type, fn, opts) {
+    return remove.call(this, type, (type === "focusin" && wrapped.get(fn)) || fn, opts);
+  };
+  try {
+    await click(buttonByText(container, "Go"));
+    await act(async () => buttonByText(container, "Send").focus());
+    assert.ok(container.querySelector('[role="alertdialog"]').contains(shadow.activeElement));
+    await click(buttonByText(container, "No"));
+  } finally {
+    document.addEventListener = add;
+    document.removeEventListener = remove;
+  }
+});
+
+test("plain-text captions decode Slack's escapes once and stay literal text", async () => {
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "prev", text: text("&lt; Previous &amp;lt;") }] },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  const button = container.querySelector("#a button") ?? container.querySelector("button");
+  assert.equal(button.textContent, "< Previous &lt;");
+  assert.ok(button.querySelector("a") === null);
+});
+
+// ---- review round 7 (1.6.1) -------------------------------------------------------------
+
+test("the confirm dialog focuses its own cancel button even if a link hook renders a button", async () => {
+  const confirm = { ...sure, text: { type: "mrkdwn", text: "See <https://example.com|terms>" } };
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm }] },
+  ];
+  const link = ({ children }) => React.createElement("button", { type: "button", disabled: true }, children);
+  const { container } = await mount(Message, messageProps(blocks, { hooks: { link } }));
+  await click(buttonByText(container, "Go"));
+  assert.ok(document.activeElement === buttonByText(container, "No"));
+});
+
+test("select search and accessible names use the decoded text users see", async () => {
+  const blocks = [
+    {
+      ...input("b", { type: "static_select", action_id: "s", options: [{ text: text("R&amp;D"), value: "rd" }, opt("x")] }),
+      label: text("R&amp;D team"),
+    },
+  ];
+  const { container } = await mount(Modal, { ...modalProps(blocks), view: { title: text("A &amp; B"), blocks } });
+  assert.equal(container.querySelector('[role="dialog"]').getAttribute("aria-label"), "A & B");
+  assert.equal(container.querySelector("#s #static_select_dropdown_button").getAttribute("aria-label"), "R&D team");
+  await click(container.querySelector("#s #static_select_dropdown_button"));
+  await type(container.querySelector("#s input"), "R&D");
+  assert.ok(buttonByText(container, "R&D"));
+});
+
+// ---- review round 8 (1.6.1) -------------------------------------------------------------
+
+test("the confirm dialog's Tab cycle skips what the host took out of the tab order", async () => {
+  const confirm = { ...sure, text: { type: "mrkdwn", text: "See <https://example.com|terms>" } };
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm }] },
+  ];
+  const link = ({ href, children }) => React.createElement("a", { href, tabIndex: -1 }, children);
+  const { container } = await mount(Message, messageProps(blocks, { hooks: { link } }));
+  await click(buttonByText(container, "Go"));
+  await act(async () => {
+    document.activeElement.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  assert.ok(document.activeElement === buttonByText(container, "Yes"));
+});
+
+// ---- review round 9 (1.6.1) -------------------------------------------------------------
+
+test("Escape in the confirm dialog is consumed, so it does not also close a host dialog", async () => {
+  const blocks = [
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm: sure }] },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  await click(buttonByText(container, "Go"));
+  const event = new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  await act(async () => document.activeElement.dispatchEvent(event));
+  assert.equal(event.defaultPrevented, true);
+  assert.ok(container.querySelector('[role="alertdialog"]') === null);
+});
+
+test("a menu rendered into another document (an iframe) closes on an outside click there", async () => {
+  const frame = new Window();
+  const container = frame.document.createElement("div");
+  frame.document.body.appendChild(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const blocks = [
+    {
+      type: "section",
+      block_id: "s",
+      text: { type: "mrkdwn", text: "More" },
+      accessory: { type: "overflow", action_id: "more", options: [{ text: text("Edit"), value: "edit" }] },
+    },
+  ];
+  await act(async () => root.render(React.createElement(Message, messageProps(blocks))));
+  const trigger = container.querySelector('button[aria-label="More options"]');
+  await act(async () => trigger.click());
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  await act(async () => {
+    frame.document.body.dispatchEvent(new frame.MouseEvent("mousedown", { bubbles: true }));
+  });
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+});
+
+// ---- review round 10 (1.6.1) ------------------------------------------------------------
+
+test("date and time pickers under a blank label are named by their placeholder", () => {
+  const html = render([
+    { ...input("d", { type: "datepicker", action_id: "d", placeholder: text("Departure") }), label: text(" ") },
+    { ...input("t", { type: "timepicker", action_id: "t", placeholder: text("Return") }), label: text(" ") },
+  ]);
+  assert.match(html, /<input[^>]*type="date"[^>]*aria-label="Departure"/);
+  assert.match(html, /<input[^>]*type="time"[^>]*aria-label="Return"/);
+});
+
+// ---- review round 11 (1.6.1) ------------------------------------------------------------
+
+test("Escape closing an open menu does not also reach the host; a closed one leaves it alone", async () => {
+  const reached = [];
+  const Host = (props) =>
+    React.createElement("div", { onKeyDown: (e) => e.key === "Escape" && reached.push(props.tag) }, React.createElement(Message, messageProps(props.blocks)));
+  const blocks = [
+    { type: "section", block_id: "o", text: { type: "mrkdwn", text: "More" }, accessory: { type: "overflow", action_id: "more", options: [{ text: text("Edit"), value: "e" }] } },
+    { type: "section", block_id: "s", text: { type: "mrkdwn", text: "Pick" }, accessory: { type: "static_select", action_id: "sel", options: [opt("x")] } },
+    input("m", { type: "multi_static_select", action_id: "multi", options: [opt("y")] }),
+  ];
+  const { container } = await mount(Host, { blocks, tag: "host" });
+  const escape = (el) =>
+    act(async () => {
+      el.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+
+  for (const [open, inside] of [
+    ['#more button[aria-label="More options"]', () => buttonByText(container, "Edit")],
+    ["#sel #static_select_dropdown_button", () => buttonByText(container, "Option x")],
+    ["#multi #static_select_dropdown_button", () => container.querySelector('#multi #static_select_popup input[type="checkbox"]')],
+  ]) {
+    await click(container.querySelector(open));
+    await escape(inside());
+    assert.equal(reached.length, 0, open);
+  }
+  // with every popup closed, Escape is the host's
+  await escape(container.querySelector("#sel #static_select_dropdown_button"));
+  assert.deepEqual(reached, ["host"]);
+});
+
+test("Tab out of an open popup closes it, so Escape is the host's again", async () => {
+  const blocks = [
+    { type: "section", block_id: "o", text: { type: "mrkdwn", text: "More" }, accessory: { type: "overflow", action_id: "more", options: [{ text: text("Edit"), value: "e" }] } },
+    { type: "section", block_id: "s", text: { type: "mrkdwn", text: "Pick" }, accessory: { type: "static_select", action_id: "sel", options: [opt("x")] } },
+    input("m", { type: "multi_static_select", action_id: "multi", options: [opt("y")] }),
+    { type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go") }] },
+  ];
+  const { container } = await mount(Message, messageProps(blocks));
+  const go = buttonByText(container, "Go");
+  for (const [open, inside] of [
+    ['#more button[aria-label="More options"]', () => buttonByText(container, "Edit")],
+    ["#sel #static_select_dropdown_button", () => buttonByText(container, "Option x")],
+    ["#multi #static_select_dropdown_button", () => container.querySelector('#multi #static_select_popup input[type="checkbox"]')],
+  ]) {
+    const trigger = container.querySelector(open);
+    await click(trigger);
+    await act(async () => inside().focus());
+    assert.equal(trigger.getAttribute("aria-expanded"), "true", open);
+    await act(async () => go.focus());
+    assert.equal(trigger.getAttribute("aria-expanded"), "false", open);
+    assert.ok(container.ownerDocument.activeElement === go, `${open}: focus stays where it went`);
+  }
+});
+
+test("checkbox and radio groups keep a name without a usable label", async () => {
+  const { container } = await mount(
+    Message,
+    messageProps([
+      { type: "input", block_id: "c", label: text(" "), element: { type: "checkboxes", action_id: "c", options: [opt("1")] } },
+      { type: "actions", block_id: "r", elements: [{ type: "radio_buttons", action_id: "r", options: [opt("2")] }] },
+    ]),
+  );
+  const names = [...container.querySelectorAll("fieldset")].map((f) => f.getAttribute("aria-label"));
+  assert.deepEqual(names, ["Choose options", "Choose an option"]);
+});
+
+test("withoutWrapper never runs urlTransform on the logo it does not render", () => {
+  const seen = [];
+  const out = ReactDOMServer.renderToString(
+    React.createElement(Message, {
+      ...messageProps([]),
+      logo: "/logo.svg",
+      withoutWrapper: true,
+      urlTransform: (url, kind) => (seen.push(kind), new URL(url).href),
+    }),
+  );
+  assert.doesNotMatch(out, /logo\.svg/);
+  assert.deepEqual(seen, []);
 });

@@ -106,25 +106,25 @@ export const getElementComponent = (
 ): ReactNode => {
   if (element.type === "button") return <ButtonElement data={element} block_id={block_id} />;
   if (element.type === "checkboxes")
-    return <CheckboxesElement data={element} block_id={block_id} />;
+    return <CheckboxesElement data={element} block_id={block_id} label={label} />;
   if (element.type === "image") return <ImageElement data={element} />;
   if (element.type === "plain_text_input")
     return <PlaintTextInput data={element} block_id={block_id} label={label} />;
   if (element.type === "users_select") return <UsersSelectElement data={element} />;
   if (element.type === "datepicker")
-    return <DatePickerElement data={element} block_id={block_id} />;
+    return <DatePickerElement data={element} block_id={block_id} label={label} />;
   if (element.type === "timepicker")
-    return <TimePickerElement data={element} block_id={block_id} />;
+    return <TimePickerElement data={element} block_id={block_id} label={label} />;
   if (element.type === "datetimepicker")
-    return <DateTimePickerElement data={element} block_id={block_id} />;
+    return <DateTimePickerElement data={element} block_id={block_id} label={label} />;
   if (element.type === "email_text_input")
-    return <EmailInputElement data={element} block_id={block_id} />;
+    return <EmailInputElement data={element} block_id={block_id} label={label} />;
   if (element.type === "url_text_input")
-    return <UrlInputElement data={element} block_id={block_id} />;
+    return <UrlInputElement data={element} block_id={block_id} label={label} />;
   if (element.type === "number_input")
-    return <NumberInputElement data={element} block_id={block_id} />;
+    return <NumberInputElement data={element} block_id={block_id} label={label} />;
   if (element.type === "radio_buttons")
-    return <RadioButtonsElement data={element} block_id={block_id} />;
+    return <RadioButtonsElement data={element} block_id={block_id} label={label} />;
   if (element.type === "overflow")
     return <OverflowMenuElement data={element} block_id={block_id} />;
   if (element.type === "static_select")

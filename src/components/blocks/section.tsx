@@ -1,4 +1,5 @@
-import { getElementComponent } from "..";
+import { Fragment } from "react";
+import { elementKey, getElementComponent } from "..";
 import { SectionBlock } from "../../types";
 import { is_accessory_stacked, merge_classes } from "../../utils";
 import { TextObject } from "../composition_objects";
@@ -10,7 +11,10 @@ type SectionProps = {
 export const Section = (props: SectionProps) => {
   const { accessory, fields, text, block_id, expand } = props.data;
 
-  const element = accessory ? getElementComponent(accessory, block_id) : null;
+  // keyed by action_id: see input.tsx
+  const element = accessory ? (
+    <Fragment key={elementKey(accessory, 0)}>{getElementComponent(accessory, block_id)}</Fragment>
+  ) : null;
   const is_stacked = accessory ? is_accessory_stacked(accessory) : false;
 
   return (

@@ -1,6 +1,7 @@
+import { useEffect, useRef } from "react";
 import type { PlainTextInputElement as PlainTextInputElementType } from "../../types";
 import { useElementState, useGlobalData } from "../../store";
-import { useResettableState } from "../../utils";
+import { preventEnterSubmit, useResettableState, decodeSlackText } from "../../utils";
 import { TextObject } from "../composition_objects/text_object";
 
 type TextObjectProps = {
@@ -11,13 +12,30 @@ type TextObjectProps = {
 };
 
 export const PlaintTextInput = (props: TextObjectProps) => {
-  const { action_id, initial_value, max_length, min_length, multiline, placeholder } = props.data;
+  const {
+    action_id,
+    initial_value,
+    max_length,
+    min_length,
+    multiline,
+    placeholder,
+    focus_on_load,
+  } = props.data;
+  const field_ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (focus_on_load) field_ref.current?.focus();
+  }, [focus_on_load]);
   const [value, setValue] = useResettableState(initial_value || "", initial_value || "");
   const { hooks } = useGlobalData();
-  useElementState(props.block_id, action_id, { type: "plain_text_input", value: value || null });
+  const publish = useElementState(props.block_id, action_id, {
+    type: "plain_text_input",
+    value: value || null,
+  });
 
   const onChange = (next: string) => {
     setValue(next);
+    publish({ type: "plain_text_input", value: next || null });
     hooks.onAction?.({
       type: "plain_text_input",
       block_id: props.block_id,
@@ -27,6 +45,7 @@ export const PlaintTextInput = (props: TextObjectProps) => {
   };
 
   const field_props = {
+    ref: field_ref,
     value,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange(e.target.value),
@@ -34,7 +53,8 @@ export const PlaintTextInput = (props: TextObjectProps) => {
     maxLength: max_length,
     // Slack survey context fields use a blank label (" ") and put the prompt in the placeholder,
     // which is a visual overlay here, not a native placeholder: name the field from it.
-    "aria-label": props.label?.trim() || placeholder?.text.trim() || "Write something",
+    "aria-label":
+      props.label?.trim() || decodeSlackText(placeholder?.text ?? "").trim() || "Write something",
   };
 
   return (
@@ -67,14 +87,8 @@ export const PlaintTextInput = (props: TextObjectProps) => {
       ) : (
         <input
           {...field_props}
-          // Enter dispatches nothing here (onAction already reports every change), and it must
-          // not implicitly submit a <form> the host renders the preview in.
-          // An IME uses Enter to commit its composition; leave that alone.
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-              e.preventDefault();
-            }
-          }}
+          // Enter dispatches nothing here (onAction already reports every change)
+          onKeyDown={preventEnterSubmit}
           type="text"
           className="w-full py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"
         />

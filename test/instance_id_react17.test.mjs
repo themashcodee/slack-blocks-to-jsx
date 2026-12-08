@@ -177,3 +177,31 @@ test("without useId, hydration after a client-only mount still matches its marku
   assert.deepEqual(await hydrateEach([server]), []);
   await assertSeparateWorkingGroups([client, server]);
 });
+
+test("without useId, the confirm dialog is already named when it takes focus", async () => {
+  const sure = { title: text("Sure?"), text: text("Really"), confirm: text("Yes"), deny: text("No") };
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      React.createElement(Message, {
+        logo: "logo.png",
+        name: "Tester",
+        theme: "light",
+        blocks: [{ type: "actions", block_id: "a", elements: [{ type: "button", action_id: "go", text: text("Go"), confirm: sure }] }],
+      }),
+    ),
+  );
+  let named = null;
+  document.addEventListener("focusin", function first(e) {
+    document.removeEventListener("focusin", first);
+    const dialog = container.querySelector('[role="alertdialog"]');
+    const id = dialog?.getAttribute("aria-labelledby");
+    named = !!id && document.getElementById(id)?.textContent === "Sure?";
+  });
+  const go = [...container.querySelectorAll("button")].find((b) => b.textContent === "Go");
+  await act(async () => go.click());
+  assert.equal(named, true);
+  await act(async () => root.unmount());
+});

@@ -107,7 +107,7 @@ const sortRows = (rows: IndexedRow[], sort: SortState, numeric: boolean) => {
   });
 };
 
-const DataTableCellContent = (props: { cell: DataTableCell }) => {
+const DataTableCellContent = (props: { cell: DataTableCell; block_id?: string }) => {
   const { cell } = props;
 
   switch (cell.type) {
@@ -116,7 +116,7 @@ const DataTableCellContent = (props: { cell: DataTableCell }) => {
     case "rich_text":
       return <TableCellContent cell={cell} />;
     case "action_cell":
-      return <ButtonElement data={cell.element} />;
+      return <ButtonElement data={cell.element} block_id={props.block_id} />;
     default:
       return null;
   }
@@ -230,9 +230,7 @@ export const DataTable = (props: DataTableProps) => {
                       <Chevron
                         direction={direction === "ascending" ? "up" : "down"}
                         className={
-                          direction
-                            ? ""
-                            : "opacity-0 group-hover:opacity-50 group-focus:opacity-50"
+                          direction ? "" : "opacity-0 group-hover:opacity-50 group-focus:opacity-50"
                         }
                       />
                     </button>
@@ -257,11 +255,11 @@ export const DataTable = (props: DataTableProps) => {
                       scope="row"
                       className={merge_classes([cellClasses(column), "font-normal"])}
                     >
-                      <DataTableCellContent cell={cell} />
+                      <DataTableCellContent cell={cell} block_id={block_id} />
                     </th>
                   ) : (
                     <td key={column} className={cellClasses(column)}>
-                      <DataTableCellContent cell={cell} />
+                      <DataTableCellContent cell={cell} block_id={block_id} />
                     </td>
                   ),
                 )}

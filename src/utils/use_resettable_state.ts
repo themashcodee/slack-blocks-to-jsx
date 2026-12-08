@@ -12,6 +12,9 @@ export const useResettableState = <T>(initial: T, key: string) => {
   if (key !== prev_key) {
     setPrevKey(key);
     setState(initial);
+    // This render already sees the new value, so anything derived from it (and any setState it
+    // queues, such as a prune) starts from `initial`, not from the stale state.
+    return [initial, setState] as const;
   }
 
   return [state, setState] as const;
