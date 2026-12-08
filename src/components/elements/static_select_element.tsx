@@ -7,6 +7,7 @@ import {
   useResettableState,
   isEventInside,
   decodeSlackText,
+  knownOption,
 } from "../../utils";
 import { PlainText } from "../composition_objects/text_object";
 import { useConfirm } from "../composition_objects/confirm_dialog";
@@ -72,7 +73,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
   const selected_option = allOptions.find((option) => option.value === selected);
   const publish = useElementState(props.block_id, action_id, {
     type: "static_select",
-    selected_option: selected_option ?? null,
+    selected_option: selected_option ? knownOption(selected_option) : null,
   });
 
   // A blank label (Slack surveys use " ") is no accessible name; fall back to the placeholder.
@@ -95,12 +96,12 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     const option = allOptions.find((o) => o.value === value);
     if (!option) return;
     setSelected(value);
-    publish({ type: "static_select", selected_option: option });
+    publish({ type: "static_select", selected_option: knownOption(option) });
     hooks.onAction?.({
       type: "static_select",
       block_id: props.block_id,
       action_id,
-      selected_option: option,
+      selected_option: knownOption(option),
     });
   };
   const [ask, confirm_dialog] = useConfirm(

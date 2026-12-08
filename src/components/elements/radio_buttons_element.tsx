@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { RadioButtonsElement as RadioButtonsElementType } from "../../types";
 import { useElementState, useGlobalData } from "../../store";
-import { useInstanceId, useResettableState } from "../../utils";
+import { knownOption, useInstanceId, useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
@@ -30,17 +30,18 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
     const option = options.find((o) => o.value === value);
     if (!option) return; // the host removed it while the confirm was open
     setSelected(value);
-    publish({ type: "radio_buttons", selected_option: option });
+    publish({ type: "radio_buttons", selected_option: knownOption(option) });
     hooks.onAction?.({
       type: "radio_buttons",
       block_id: props.block_id,
       action_id,
-      selected_option: option,
+      selected_option: knownOption(option),
     });
   };
+  const chosen = options.find((o) => o.value === selected);
   const publish = useElementState(props.block_id, action_id, {
     type: "radio_buttons",
-    selected_option: options.find((o) => o.value === selected) ?? null,
+    selected_option: chosen ? knownOption(chosen) : null,
   });
   const [ask, confirm_dialog] = useConfirm(
     confirm,

@@ -11,3 +11,4 @@ export * from "./use_instance_id";
 export * from "./prevent_enter_submit";
 export * from "./dom";
 export * from "./slack_text";
+export * from "./known_option";

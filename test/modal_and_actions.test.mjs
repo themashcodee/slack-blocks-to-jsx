@@ -2225,3 +2225,39 @@ test("users_select popups: one preview's trigger closes another's, a press on an
   assert.ok(popup(b.container), "B opens");
   assert.ok(popup(a.container) === null, "B's trigger is outside A");
 });
+
+test("select, radio and checkbox payloads carry only an option's known fields, never its url", async () => {
+  const leaky = (v) => ({ ...opt(v), url: "custom:blocked", evil: "x", text: { ...text(`Option ${v}`), extra: "y" } });
+  const submits = [];
+  const actions = [];
+  const blocks = [
+    input("s", { type: "static_select", action_id: "s", options: [leaky("1")], initial_option: leaky("1") }),
+    input("m", { type: "multi_static_select", action_id: "m", options: [leaky("2")], initial_options: [leaky("2")] }),
+    input("r", { type: "radio_buttons", action_id: "r", options: [leaky("3")] }),
+    input("c", { type: "checkboxes", action_id: "c", options: [leaky("4")] }),
+  ];
+  const { container } = await mount(
+    Modal,
+    modalProps(blocks, {
+      onSubmit: (s) => submits.push(s),
+      hooks: { onAction: (a) => actions.push(a) },
+      urlTransform: () => undefined,
+    }),
+  );
+  const label = (t) => [...container.querySelectorAll("label")].find((l) => l.textContent === t);
+  await click(label("Option 3"));
+  await click(label("Option 4"));
+  await click(container.querySelector("#s #static_select_dropdown_button"));
+  await click(buttonByText(container, "Option 1"));
+  await click(buttonByText(container, "Send"));
+
+  const clean = (v) => ({ text: text(`Option ${v}`), value: v });
+  assert.deepEqual(JSON.parse(JSON.stringify(submits[0].values)), {
+    s: { s: { type: "static_select", selected_option: clean("1") } },
+    m: { m: { type: "multi_static_select", selected_options: [clean("2")] } },
+    r: { r: { type: "radio_buttons", selected_option: clean("3") } },
+    c: { c: { type: "checkboxes", selected_options: [clean("4")] } },
+  });
+  assert.equal(actions.length, 3);
+  assert.doesNotMatch(JSON.stringify(actions), /custom:blocked|evil|extra/);
+});
