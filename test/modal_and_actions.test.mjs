@@ -2322,3 +2322,50 @@ test("users, channels and user groups passed after the first render resolve ment
   assert.match(container.textContent, /@Alice/);
   assert.match(container.textContent, /#general/);
 });
+
+test("markdown footnote links reach their targets in the page, separately per preview", async () => {
+  const blocks = [{ type: "markdown", block_id: "md", text: "A footnote[^1].\n\n[^1]: The note." }];
+  const views = [await mount(Message, messageProps(blocks)), await mount(Message, messageProps(blocks))];
+  const ids = [];
+  for (const { container } of views) {
+    const ref = container.querySelector("a[data-footnote-ref]");
+    const back = container.querySelector("a[data-footnote-backref]");
+    for (const a of [ref, back]) {
+      assert.ok(a, "footnote link rendered");
+      assert.equal(a.getAttribute("target"), null, "an in-page link stays in the page");
+      const target = container.querySelector(`[id="${a.getAttribute("href").slice(1)}"]`);
+      assert.ok(target, `${a.getAttribute("href")} exists`);
+    }
+    ids.push(ref.id);
+  }
+  assert.notEqual(ids[0], ids[1], "footnote ids are unique per preview");
+});
+
+test("server-rendered markdown blocks keep their footnotes apart", () => {
+  const md = (id) => ({ type: "markdown", block_id: id, text: `Note[^1].\n\n[^1]: In ${id}.` });
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement(Message, messageProps([md("one"), md("two")])));
+  const hrefs = [...html.matchAll(/data-footnote-ref="true"[^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.notEqual(hrefs[0], hrefs[1]);
+  for (const h of hrefs) assert.match(html, new RegExp(`id="${h}"`));
+});
+
+test("footnote ids stay apart even when block ids and labels line up", () => {
+  const md = (id, label) => ({ type: "markdown", block_id: id, text: `Note[^${label}].\n\n[^${label}]: In ${id}.` });
+  const html = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(Message, messageProps([md("a", "b-fn-c"), md("a-fn-b", "c")])),
+  );
+  const hrefs = [...html.matchAll(/data-footnote-ref="true"[^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.notEqual(hrefs[0], hrefs[1]);
+});
+
+test("static footnotes stay apart across messages that reuse a block_id", () => {
+  const msg = (note) =>
+    React.createElement(Message, messageProps([{ type: "markdown", block_id: "summary", text: `Note[^1].\n\n[^1]: ${note}` }]));
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement("div", null, msg("first"), msg("second")));
+  const hrefs = [...html.matchAll(/data-footnote-ref="true"[^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 2);
+  assert.notEqual(hrefs[0], hrefs[1]);
+  for (const h of hrefs) assert.match(html, new RegExp(`id="${h}"`));
+});
