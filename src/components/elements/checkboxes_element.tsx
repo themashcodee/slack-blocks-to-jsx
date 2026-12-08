@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CheckboxesElement as CheckboxesElementType } from "../../types";
 import { useGlobalData } from "../../store";
-import { useResettableState } from "../../utils";
+import { useInstanceId, useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
 import { ConfirmDialog } from "../composition_objects/confirm_dialog";
 
@@ -19,6 +19,8 @@ export const CheckboxesElement = (props: TextObjectProps) => {
   );
   const { hooks } = useGlobalData();
   const input_ref = useRef<HTMLInputElement>(null);
+  // Instance-scoped ids so a label never activates another block's or view's checkbox.
+  const uid = useInstanceId();
   const [pendingChange, setPendingChange] = useState<{
     value: string;
     checked: boolean;
@@ -76,13 +78,13 @@ export const CheckboxesElement = (props: TextObjectProps) => {
               <label
                 key={i}
                 className="flex cursor-pointer items-baseline gap-3 select-none"
-                htmlFor={`checkboxes-${action_id}-value-${value}-${i}`}
+                htmlFor={`${uid}-${i}`}
               >
                 <div>
                   <input
                     type="checkbox"
                     ref={i === 0 ? input_ref : undefined}
-                    id={`checkboxes-${action_id}-value-${value}-${i}`}
+                    id={`${uid}-${i}`}
                     checked={selected.includes(value)}
                     onChange={(e) => {
                       handleChange(value, e.target.checked);

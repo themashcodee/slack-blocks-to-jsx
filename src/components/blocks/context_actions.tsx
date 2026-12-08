@@ -1,5 +1,5 @@
 import { ContextActionsBlock } from "../../types";
-import { getElementComponent } from "..";
+import { elementKey, getElementComponent } from "..";
 
 type ContextActionsProps = {
   data: ContextActionsBlock;
@@ -16,7 +16,7 @@ export const ContextActions = (props: ContextActionsProps) => {
       <div className="flex flex-wrap">
         {elements.slice(0, 5).map((element, i) => {
           return (
-            <div key={i} className="mt-2 mr-2">
+            <div key={elementKey(element, i)} className="mt-2 mr-2">
               {getElementComponent(element, block_id)}
             </div>
           );

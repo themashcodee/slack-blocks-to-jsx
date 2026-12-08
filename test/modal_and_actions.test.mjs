@@ -261,7 +261,7 @@ test("with onAction a url button behind a confirm dialog reports only after conf
   assert.equal(actions[0].url, "https://example.com");
 });
 
-test("without onAction a url button opens only URLs that pass urlTransform", async () => {
+test("without onAction a url button opens only URLs that pass urlTransform, without an opener", async () => {
   const opened = stubWindowOpen();
   const { container } = await mount(
     Message,
@@ -277,7 +277,8 @@ test("without onAction a url button opens only URLs that pass urlTransform", asy
   await click(bad);
   assert.equal(opened.length, 0);
   await click(good);
-  assert.deepEqual(opened, [["https://example.com", "_blank"]]);
+  // noopener: the new tab gets no window.opener handle back to the host page
+  assert.deepEqual(opened, [["https://example.com", "_blank", "noopener,noreferrer"]]);
 });
 
 // ---- element state ----------------------------------------------------------------------
@@ -306,19 +307,20 @@ test("local state resets when initial_option changes", async () => {
       ...(initial ? { initial_option: opt(initial) } : {}),
     }),
   ];
+  // option index of each checked radio (ids are instance-scoped, see the label test below)
   const checked = (c) =>
-    [...c.querySelectorAll("#r input")].filter((i) => i.checked).map((i) => i.id);
+    [...c.querySelectorAll("#r input")].flatMap((input, i) => (input.checked ? [i] : []));
   const { container, rerender } = await mount(Message, messageProps(blocks("1")));
 
   await click(container.querySelectorAll("#r input")[1]);
-  assert.deepEqual(checked(container), ["radio-r-value-2-1"]);
+  assert.deepEqual(checked(container), [1]);
 
   // an unrelated rerender keeps the user's pick
   await rerender(messageProps(blocks("1")));
-  assert.deepEqual(checked(container), ["radio-r-value-2-1"]);
+  assert.deepEqual(checked(container), [1]);
 
   await rerender(messageProps(blocks("3")));
-  assert.deepEqual(checked(container), ["radio-r-value-3-2"]);
+  assert.deepEqual(checked(container), [2]);
 });
 
 // ---- input block ------------------------------------------------------------------------
@@ -390,4 +392,410 @@ test("the enter hint shows only when enter dispatches an action", () => {
     ]),
     hint,
   );
+});
+
+// ---- review round 1 ---------------------------------------------------------------------
+
+const labelByText = (root, t) =>
+  [...root.querySelectorAll("label")].find((l) => l.textContent === t);
+const confirmObject = {
+  title: text("Sure?"),
+  text: text("Really"),
+  confirm: text("Yes"),
+  deny: text("No"),
+};
+
+test("the hooks prop is current: replacing or removing onAction never calls an old handler", async () => {
+  const opened = stubWindowOpen();
+  const calls = [];
+  const handler = (name) => (a) => calls.push([name, a.action_id]);
+  const blocks = [
+    {
+      type: "actions",
+      block_id: "b",
+      elements: [
+        { type: "button", action_id: "go", text: text("Go") },
+        { type: "button", action_id: "link", url: "https://example.com", text: text("Link") },
+        { type: "static_select", action_id: "pick", options: [opt("x"), opt("y")] },
+      ],
+    },
+  ];
+  const props = (onAction) => messageProps(blocks, onAction ? { hooks: { onAction } } : {});
+  const { container, rerender } = await mount(Message, props(handler("A")));
+
+  const interact = async () => {
+    await click(buttonByText(container, "Go"));
+    await click(container.querySelector("#pick #static_select_dropdown_button"));
+    const option = [...container.querySelectorAll("#pick #static_select_popup div")]
+      .filter((el) => el.textContent === "Option x")
+      .pop();
+    await click(option);
+    await click(buttonByText(container, "Link"));
+  };
+
+  await interact();
+  await rerender(props(handler("B")));
+  await interact();
+  await rerender(props(undefined));
+  await interact();
+  await rerender(props(handler("C")));
+  await interact();
+
+  const each = (name) => [
+    [name, "go"],
+    [name, "pick"],
+    [name, "link"],
+  ];
+  assert.deepEqual(calls, [...each("A"), ...each("B"), ...each("C")]);
+  // with no hook the url button is back to opening the (filtered) url itself
+  assert.deepEqual(opened, [["https://example.com", "_blank", "noopener,noreferrer"]]);
+});
+
+test("radio and checkbox labels select their own input across blocks and mounted instances", async () => {
+  const blocks = (with_ids) => [
+    input(with_ids ? "q1" : undefined, {
+      type: "radio_buttons",
+      action_id: "answer",
+      options: [opt("1"), opt("2")],
+    }),
+    input(with_ids ? "q2" : undefined, {
+      type: "radio_buttons",
+      action_id: "answer",
+      options: [opt("1"), opt("2")],
+    }),
+    input(with_ids ? "q3" : undefined, {
+      type: "checkboxes",
+      action_id: "tags",
+      options: [opt("a")],
+    }),
+    input(with_ids ? "q4" : undefined, {
+      type: "checkboxes",
+      action_id: "tags",
+      options: [opt("a")],
+    }),
+  ];
+  const checked = (root) => [...root.querySelectorAll("input")].map((i) => i.checked);
+
+  // two blocks sharing action_id and options: a label click picks its own block's input
+  const actions = [];
+  const { container } = await mount(
+    Message,
+    messageProps(blocks(true), { hooks: { onAction: (a) => actions.push(a) } }),
+  );
+  const q2 = container.querySelector("#q2");
+  await click(labelByText(q2, "Option 2"));
+  await click(labelByText(container.querySelector("#q4"), "Option a"));
+  assert.deepEqual(checked(container), [false, false, false, true, false, true]);
+  assert.deepEqual(actions, [
+    { type: "radio_buttons", block_id: "q2", action_id: "answer", selected_option: opt("2") },
+    { type: "checkboxes", block_id: "q4", action_id: "tags", selected_options: [opt("a")] },
+  ]);
+
+  // two mounted views with identical blocks and no block_id stay independent
+  const first = await mount(Message, messageProps(blocks(false)));
+  const second = await mount(Message, messageProps(blocks(false)));
+  await click(labelByText(first.container, "Option 1"));
+  await click(labelByText(second.container, "Option 2"));
+  await click(labelByText(second.container, "Option a"));
+  assert.deepEqual(checked(first.container), [true, false, false, false, false, false]);
+  assert.deepEqual(checked(second.container), [false, true, false, false, true, false]);
+  const names = (root) => [...root.querySelectorAll('input[type="radio"]')].map((i) => i.name);
+  assert.equal(new Set([...names(first.container), ...names(second.container)]).size, 4);
+});
+
+test("radio_buttons and multi_static_select with confirm change and report only on confirm", async () => {
+  const actions = [];
+  const blocks = [
+    input("r", {
+      type: "radio_buttons",
+      action_id: "mood",
+      options: [opt("1"), opt("2")],
+      initial_option: opt("1"),
+      confirm: confirmObject,
+    }),
+    input("m", {
+      type: "multi_static_select",
+      action_id: "days",
+      options: [opt("mon"), opt("tue")],
+      confirm: confirmObject,
+    }),
+  ];
+  const { container } = await mount(
+    Message,
+    messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }),
+  );
+  const radios = () => [...container.querySelectorAll("#mood input")].map((i) => i.checked);
+  const dialog = () => container.querySelector(".slack_blocks_to_jsx__confirm_dialog");
+
+  await click(container.querySelectorAll("#mood input")[1]);
+  assert.ok(dialog());
+  assert.deepEqual(radios(), [true, false]);
+  await click(buttonByText(container, "No"));
+  assert.equal(dialog(), null);
+  assert.deepEqual(radios(), [true, false]);
+  await click(container.querySelectorAll("#mood input")[1]);
+  await click(buttonByText(container, "Yes"));
+  assert.deepEqual(radios(), [false, true]);
+
+  const multi = container.querySelector("#days");
+  await click(multi.querySelector("#static_select_dropdown_button"));
+  const boxes = () => [...multi.querySelectorAll("#static_select_popup input")];
+  await click(boxes()[0]);
+  await click(buttonByText(container, "No"));
+  assert.deepEqual(
+    boxes().map((b) => b.checked),
+    [false, false],
+  );
+  await click(boxes()[0]);
+  await click(buttonByText(container, "Yes"));
+  assert.deepEqual(
+    boxes().map((b) => b.checked),
+    [true, false],
+  );
+  // deselecting is confirmed too
+  await click(boxes()[0]);
+  await click(buttonByText(container, "No"));
+  assert.deepEqual(
+    boxes().map((b) => b.checked),
+    [true, false],
+  );
+  await click(boxes()[0]);
+  await click(buttonByText(container, "Yes"));
+  assert.deepEqual(
+    boxes().map((b) => b.checked),
+    [false, false],
+  );
+
+  assert.deepEqual(actions, [
+    { type: "radio_buttons", block_id: "r", action_id: "mood", selected_option: opt("2") },
+    {
+      type: "multi_static_select",
+      block_id: "m",
+      action_id: "days",
+      selected_options: [opt("mon")],
+    },
+    { type: "multi_static_select", block_id: "m", action_id: "days", selected_options: [] },
+  ]);
+});
+
+test("actions elements keep state by action_id on reorder", async () => {
+  const box = (action_id) => ({ type: "checkboxes", action_id, options: [opt(action_id)] });
+  const blocks = (ids) => [{ type: "actions", block_id: "acts", elements: ids.map(box) }];
+  const { container, rerender } = await mount(Message, messageProps(blocks(["a", "b"])));
+
+  await click(container.querySelector("#a input"));
+  await rerender(messageProps(blocks(["b", "a"])));
+  assert.equal(container.querySelector("#a input").checked, true);
+  assert.equal(container.querySelector("#b input").checked, false);
+
+  // replacing an element with another action_id does not inherit the old one's state
+  await rerender(messageProps(blocks(["b", "c"])));
+  assert.equal(container.querySelector("#c input").checked, false);
+});
+
+test("multi_static_select drops picks whose option vanished or that exceed max_selected_items", async () => {
+  const actions = [];
+  const blocks = (options, max) => [
+    input("m", {
+      type: "multi_static_select",
+      action_id: "days",
+      options: options.map(opt),
+      ...(max ? { max_selected_items: max } : {}),
+    }),
+  ];
+  const props = (options, max) =>
+    messageProps(blocks(options, max), { hooks: { onAction: (a) => actions.push(a) } });
+  const { container, rerender } = await mount(Message, props(["x", "y", "z"], 1));
+  const multi = () => container.querySelector("#days");
+  const toggle = async (value) => {
+    if (!multi().querySelector("#static_select_popup"))
+      await click(multi().querySelector("#static_select_dropdown_button"));
+    const label = labelByText(multi(), `Option ${value}`);
+    await click(label.querySelector("input"));
+  };
+
+  await toggle("x");
+  // the host removes the picked option: the pick goes, and max=1 no longer blocks a new one
+  await rerender(props(["y", "z"], 1));
+  assert.match(multi().textContent, /Select options/);
+  await toggle("y");
+  assert.match(multi().textContent, /1 selected/);
+  // a reappearing option does not resurrect its old pick
+  await rerender(props(["x", "y", "z"], 1));
+  assert.equal(labelByText(multi(), "Option x").querySelector("input").checked, false);
+
+  // lowering the limit trims the selection to fit
+  await rerender(props(["x", "y", "z"], 2));
+  await toggle("z");
+  await rerender(props(["x", "y", "z"], 1));
+  assert.match(multi().textContent, /1 selected/);
+  await toggle("x"); // blocked by the limit
+  await toggle("y"); // deselect the remaining pick
+
+  assert.deepEqual(
+    actions.map((a) => a.selected_options.map((o) => o.value)),
+    [["x"], ["y"], ["y", "z"], []],
+  );
+});
+
+test("static and multi selects are keyboard operable and named", async () => {
+  const actions = [];
+  const blocks = [
+    input("s", { type: "static_select", action_id: "team", options: [opt("x"), opt("y")] }),
+    input("m", { type: "multi_static_select", action_id: "days", options: [opt("mon")] }),
+  ];
+  const { container } = await mount(
+    Message,
+    messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }),
+  );
+  const key = (el, k) =>
+    act(async () => {
+      el.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }),
+      );
+    });
+
+  const select = container.querySelector("#team");
+  const trigger = select.querySelector("#static_select_dropdown_button");
+  assert.equal(trigger.getAttribute("aria-label"), "Label s");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.notEqual(select.querySelector('input[type="text"]').getAttribute("tabindex"), "-1");
+
+  await click(trigger); // Enter/Space on a <button> is a click
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  const listbox = select.querySelector('[role="listbox"]');
+  assert.equal(listbox.getAttribute("aria-label"), "Label s");
+  const options = listbox.querySelectorAll('[role="option"]');
+  assert.equal(options.length, 2);
+  // the open list follows the trigger in tab order
+  assert.ok(trigger.compareDocumentPosition(options[0]) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  await key(options[1], "Enter");
+  assert.equal(select.querySelector('[role="listbox"]'), null);
+  assert.match(select.textContent, /Option y/);
+
+  await click(trigger);
+  assert.equal(
+    select.querySelector('[role="option"][aria-selected="true"]').textContent,
+    "Option y",
+  );
+  await key(select.querySelectorAll('[role="option"]')[0], " ");
+  assert.match(select.textContent, /Option x/);
+
+  // Escape closes
+  await click(trigger);
+  await key(select.querySelector('[role="option"]'), "Escape");
+  assert.equal(select.querySelector('[role="listbox"]'), null);
+
+  const multi = container.querySelector("#days");
+  const multi_trigger = multi.querySelector("#static_select_dropdown_button");
+  assert.equal(multi_trigger.getAttribute("aria-label"), "Label m");
+  await click(multi_trigger);
+  assert.equal(multi_trigger.getAttribute("aria-expanded"), "true");
+  await key(multi.querySelector('[role="group"] input'), "Enter");
+  assert.match(multi.textContent, /1 selected/);
+
+  assert.deepEqual(
+    actions.map((a) => a.action_id),
+    ["team", "team", "days"],
+  );
+});
+
+test("picking after a partial search clears the query and shows the pick", async () => {
+  const actions = [];
+  const blocks = [
+    input("s", {
+      type: "static_select",
+      action_id: "team",
+      options: [opt("alpha"), opt("beta")],
+    }),
+    input("m", {
+      type: "multi_static_select",
+      action_id: "days",
+      options: [opt("mon"), opt("tue")],
+    }),
+  ];
+  const { container } = await mount(
+    Message,
+    messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }),
+  );
+  const outside = () =>
+    act(async () => {
+      document.body.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
+    });
+
+  const select = container.querySelector("#team");
+  const search = select.querySelector('input[type="text"]');
+  const trigger = select.querySelector("#static_select_dropdown_button");
+  const shown = () =>
+    [...select.querySelectorAll("#static_select_popup div")].filter((el) =>
+      /^Option \w+$/.test(el.textContent),
+    );
+  await click(trigger);
+  await type(search, "bet");
+  assert.deepEqual([...new Set(shown().map((el) => el.textContent))], ["Option beta"]);
+  await click(shown().pop());
+  assert.equal(search.value, "");
+  assert.match(select.textContent, /Option beta/);
+  assert.deepEqual(actions[0].selected_option, opt("beta"));
+  // reopening shows every option again
+  await click(trigger);
+  assert.equal(new Set(shown().map((el) => el.textContent)).size, 2);
+
+  // closing without a pick also drops the query
+  await type(search, "alp");
+  await outside();
+  assert.equal(search.value, "");
+  assert.match(select.textContent, /Option beta/);
+
+  // multi-select keeps the query while open, then shows the committed selection on close
+  const multi = container.querySelector("#days");
+  const multi_search = multi.querySelector('input[type="text"]');
+  await type(multi_search, "tu");
+  await click(multi.querySelector("#static_select_popup input"));
+  assert.equal(multi_search.value, "tu");
+  await outside();
+  assert.equal(multi_search.value, "");
+  assert.match(multi.textContent, /1 selected/);
+});
+
+test("Enter in a single-line plain_text_input does not submit a host form", async () => {
+  const actions = [];
+  const form = document.createElement("form");
+  const container = document.createElement("div");
+  form.appendChild(container);
+  document.body.appendChild(form);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      React.createElement(
+        Message,
+        messageProps(
+          [
+            textInput({}, { dispatch_action: true }),
+            input("ml", { type: "plain_text_input", action_id: "long", multiline: true }),
+          ],
+          { hooks: { onAction: (a) => actions.push(a) } },
+        ),
+      ),
+    ),
+  );
+  const enter = (el) => {
+    const event = new window.KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => el.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+
+  const single = container.querySelector("#p input");
+  await type(single, "hi");
+  assert.equal(enter(single), true);
+  // multiline keeps Enter for new lines
+  assert.equal(enter(container.querySelector("#long textarea")), false);
+  // Enter adds no action; the per-change report is unchanged
+  assert.deepEqual(actions, [
+    { type: "plain_text_input", block_id: "t", action_id: "p", value: "hi" },
+  ]);
 });

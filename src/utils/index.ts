@@ -7,3 +7,4 @@ export * from "./numbers";
 export * from "./safe_url";
 export * from "./sanitize_for_slack";
 export * from "./use_resettable_state";
+export * from "./use_instance_id";

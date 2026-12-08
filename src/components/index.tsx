@@ -86,6 +86,16 @@ export const getBlockComponent = (block: Block): ReactNode => {
 };
 
 /**
+ * React key for an element in a list of siblings: its `action_id` (unique within a block), so a
+ * reorder or replacement never hands one element's local state to another; position otherwise.
+ * Prefixed so an action_id such as "2" cannot collide with a positional key.
+ */
+export const elementKey = (element: Element, index: number) => {
+  const action_id = "action_id" in element ? element.action_id : undefined;
+  return action_id ? `id:${action_id}` : index;
+};
+
+/**
  * @param block_id - the parent block's `block_id`, reported in `hooks.onAction` payloads
  * @param label - the parent input block's label text, used as the element's accessible name
  */
@@ -111,12 +121,12 @@ export const getElementComponent = (
     return <RadioButtonsElement data={element} block_id={block_id} />;
   if (element.type === "overflow") return <OverflowMenuElement data={element} />;
   if (element.type === "static_select")
-    return <StaticSelectElement data={element} block_id={block_id} />;
+    return <StaticSelectElement data={element} block_id={block_id} label={label} />;
   if (element.type === "external_select") return <ExternalSelectElement data={element} />;
   if (element.type === "conversations_select") return <ConversationsSelectElement data={element} />;
   if (element.type === "channels_select") return <ChannelsSelectElement data={element} />;
   if (element.type === "multi_static_select")
-    return <MultiStaticSelectElement data={element} block_id={block_id} />;
+    return <MultiStaticSelectElement data={element} block_id={block_id} label={label} />;
   if (element.type === "multi_external_select")
     return <MultiExternalSelectElement data={element} />;
   if (element.type === "multi_users_select") return <MultiUsersSelectElement data={element} />;

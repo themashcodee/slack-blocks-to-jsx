@@ -14,7 +14,8 @@ export const Input = (props: InputProps) => {
 
   const element = given_element ? getElementComponent(given_element, block_id, label.text) : null;
 
-  // Slack shows the enter hint only when enter actually dispatches an action.
+  // Slack shows the enter hint only when enter actually dispatches an action. Here it is Slack's
+  // visual hint only: the renderer has no Enter action (onAction reports every change instead).
   const triggers =
     given_element && "dispatch_action_config" in given_element
       ? given_element.dispatch_action_config?.trigger_actions_on

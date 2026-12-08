@@ -28,7 +28,8 @@ export const ButtonElement = (props: TextObjectProps) => {
       return;
     }
     const safe_url = urlTransform(url, "link");
-    if (safe_url) window.open(safe_url, "_blank");
+    // noopener: the new tab gets no `window.opener` handle back to the host page.
+    if (safe_url) window.open(safe_url, "_blank", "noopener,noreferrer");
   };
 
   const handleClick = () => {

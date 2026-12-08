@@ -381,14 +381,18 @@ type BlockAction = {
 };
 ```
 
-| Element               | Fires on              | Reports                            |
-| --------------------- | --------------------- | ---------------------------------- |
-| `button`              | click (after confirm) | `value`, `url`                     |
-| `static_select`       | option picked         | `selected_option`                  |
-| `radio_buttons`       | option picked         | `selected_option`                  |
-| `multi_static_select` | option toggled        | `selected_options` (after change)  |
-| `checkboxes`          | box toggled           | `selected_options` (after change)  |
-| `plain_text_input`    | every change          | `value`                            |
+| Element               | Fires on                       | Reports                           |
+| --------------------- | ------------------------------ | --------------------------------- |
+| `button`              | click (after confirm)          | `value`, `url`                    |
+| `static_select`       | option picked (after confirm)  | `selected_option`                 |
+| `radio_buttons`       | option picked (after confirm)  | `selected_option`                 |
+| `multi_static_select` | option toggled (after confirm) | `selected_options` (after change) |
+| `checkboxes`          | box toggled (after confirm)    | `selected_options` (after change) |
+| `plain_text_input`    | every change                   | `value`                           |
+
+An element with a `confirm` object changes nothing and reports nothing until the user confirms; cancelling keeps the previous selection. `hooks` is read on every render: replace or remove `onAction` and the next interaction uses the new value (or none).
+
+`plain_text_input` has no Enter action. The "Please 'enter' to submit" line under an input with `dispatch_action` is Slack's visual hint only; Enter in a single-line input does nothing (it never submits a surrounding `<form>`), and `onAction` still reports every change.
 
 ```tsx
 const [answers, setAnswers] = useState<Record<string, BlockAction>>({});
@@ -399,9 +403,11 @@ const [answers, setAnswers] = useState<Record<string, BlockAction>>({});
 />;
 ```
 
-**Navigation.** With `onAction` set, a button with a `url` reports it and never opens it (also after a confirm dialog), so a preview cannot navigate away. Without `onAction`, the button opens the URL in a new tab only if it passes [`urlTransform`](#url-safety) as a `link`.
+**Navigation.** With `onAction` set, a button with a `url` reports it and never opens it (also after a confirm dialog). The reported `url` is the raw value from the blocks, not the `urlTransform` result: treat it as untrusted input and validate it before you navigate. Without `onAction`, the button opens the URL in a new tab, with no `window.opener` back to your page, only if it passes [`urlTransform`](#url-safety) as a `link`.
 
-**Block identity.** Blocks are keyed by `block_id` (position when absent), so give rebuilt blocks stable `block_id`s and an element's state follows its block when blocks are inserted or removed above it. Changing an element's `initial_option` / `initial_options` / `initial_value` resets its state to the new value.
+This only intercepts buttons. It is not an inert or sandboxed preview mode: rich text and mrkdwn links, images, video embeds and the rest still render their (filtered) URLs, and clicking a link still navigates.
+
+**Block identity.** Blocks are keyed by `block_id` (position when absent), so give rebuilt blocks stable `block_id`s and an element's state follows its block when blocks are inserted or removed above it. Changing an element's `initial_option` / `initial_options` / `initial_value` resets its state to the new value. Inside `actions` and `context_actions` blocks, elements are keyed by `action_id` the same way. A `multi_static_select` drops picks whose option disappears or that exceed a lowered `max_selected_items`.
 
 ## Modal
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ConfirmDialogObject } from "../../types";
 import { TextObject } from "./text_object";
 import { merge_classes } from "../../utils";
@@ -57,4 +58,28 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
       </div>
     </div>
   );
+};
+
+/**
+ * Holds an action until the user confirms it: `ask(action)` runs it at once without `confirm`,
+ * otherwise shows the dialog and runs it only on confirm. Render `dialog` next to the element.
+ */
+export const useConfirm = (confirm: ConfirmDialogObject | undefined) => {
+  const [pending, setPending] = useState<(() => void) | null>(null);
+
+  const ask = (action: () => void) => (confirm ? setPending(() => action) : action());
+
+  const dialog =
+    pending && confirm ? (
+      <ConfirmDialog
+        data={confirm}
+        onConfirm={() => {
+          setPending(null);
+          pending();
+        }}
+        onCancel={() => setPending(null)}
+      />
+    ) : null;
+
+  return [ask, dialog] as const;
 };

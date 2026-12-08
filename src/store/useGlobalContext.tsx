@@ -117,8 +117,9 @@ export type GlobalStore = {
   setUsers: (users: User[]) => void;
   setChannels: (channels: Channel[]) => void;
   setUserGroups: (userGroups: UserGroup[]) => void;
-  setHooks: (hooks: Hooks) => void;
 };
+
+const NO_HOOKS: Hooks = {};
 
 const GlobalContext = createContext<GlobalStore | undefined>(undefined);
 
@@ -144,9 +145,9 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
   const [users, setUsers] = useState<User[]>(data?.users || []);
   const [channels, setChannels] = useState<Channel[]>(data?.channels || []);
   const [user_groups, setUserGroups] = useState<UserGroup[]>(data?.user_groups || []);
-  const [hooks_state, setHooks] = useState<Hooks>(defaultHooks || {});
-  // Prefer the latest `hooks` prop so callbacks such as onAction never go stale.
-  const hooks = defaultHooks ?? hooks_state;
+  // The `hooks` prop is the current configuration: replacing or removing it takes effect on the
+  // next render, so a withdrawn onAction is never called again.
+  const hooks = defaultHooks ?? NO_HOOKS;
 
   const transform = customUrlTransform ?? safeUrl;
   const urlTransform: GlobalStore["urlTransform"] = (url, kind) =>
@@ -161,7 +162,6 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
     setUsers,
     setChannels,
     setUserGroups,
-    setHooks,
   };
 
   return <GlobalContext.Provider value={value}>{children}</GlobalContext.Provider>;
