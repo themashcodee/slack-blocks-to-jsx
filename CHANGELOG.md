@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.6.2](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.1...v1.6.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* confirm overlay covers the viewport, paints in focus order, traps per document ([b499872](https://github.com/themashcodee/slack-blocks-to-jsx/commit/b49987219cc86fb86662536403fd96a55deb32a6))
+* header time hydrates across time zones (UTC first, viewer-local after mount) ([25e0eb2](https://github.com/themashcodee/slack-blocks-to-jsx/commit/25e0eb2ce9fcc911f3595c38d18b2d54b230028d))
+* markdown footnote links reach their targets and stay in the page ([6a178ff](https://github.com/themashcodee/slack-blocks-to-jsx/commit/6a178ffafefeb1643a715e6b99a920dfdc9bfbce))
+* mentions resolve users and channels passed after the first render ([e17db0f](https://github.com/themashcodee/slack-blocks-to-jsx/commit/e17db0fc2df2ee9f990b6b9d425863566042ba83))
+* only the newest confirm dialog holds focus ([ae29853](https://github.com/themashcodee/slack-blocks-to-jsx/commit/ae29853ea610392bc487a9231533338fec075fa5))
+* radio groups stay separate across independently hydrated roots ([25178b1](https://github.com/themashcodee/slack-blocks-to-jsx/commit/25178b1820d02f3f0222bf873bfd380195ed6602))
+* select, radio and checkbox payloads carry only known option fields, no url ([e016b96](https://github.com/themashcodee/slack-blocks-to-jsx/commit/e016b9660d563176b873c9867b73491ff4bd2c14))
+* users_select closes on outside clicks per instance, not by shared ids ([521ed08](https://github.com/themashcodee/slack-blocks-to-jsx/commit/521ed0835b0a4deed9f77ce80c5c39e9ee5ab1fe))
+* video iframeProps is an allowlist, never a URL, inline document or raw HTML ([8aa3559](https://github.com/themashcodee/slack-blocks-to-jsx/commit/8aa3559ca6abc614ff930b6621b9ba2de2567dba))
+
 ## [1.6.1](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.0...v1.6.1) (2026-12-08)
 
 
