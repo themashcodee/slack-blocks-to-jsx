@@ -1,18 +1,13 @@
 import * as React from "react";
 
 let next_id = 0;
-// Becomes true after the first client effect. Effects never run on the server, so there it stays
-// false and every render is deterministic.
-let hydrated = false;
 
-// React 17 has no useId. Server render and hydration render no id (so the markup matches); the
-// id is assigned in an effect after mount. Mounts after that get one immediately.
+// React 17 has no useId. Every instance renders without an id first, on the server, while
+// hydrating and on a client-only mount alike, so the markup never depends on what mounted before
+// (another root may hydrate later). The id is assigned after this instance mounts.
 const useFallbackId = (): string | undefined => {
-  const [id, setId] = React.useState(() => (hydrated ? `sbtj-${++next_id}` : undefined));
-  React.useEffect(() => {
-    hydrated = true;
-    if (id === undefined) setId(`sbtj-${++next_id}`);
-  }, []);
+  const [id, setId] = React.useState<string | undefined>(undefined);
+  React.useEffect(() => setId(`sbtj-${++next_id}`), []);
   return id;
 };
 

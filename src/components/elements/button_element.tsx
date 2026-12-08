@@ -30,8 +30,13 @@ export const ButtonElement = (props: TextObjectProps) => {
     if (safe_url) window.open(safe_url, "_blank", "noopener,noreferrer");
   };
 
-  // A changed url cancels a pending confirm: the user never agreed to the new target.
-  const [ask, confirm_dialog] = useConfirm(confirm, activate, `${action_id}|${url}`);
+  // A changed url or value cancels a pending confirm: the user never agreed to the new target or
+  // item, and activate() would report the current one.
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    activate,
+    JSON.stringify([action_id, url, value]),
+  );
 
   return (
     <>

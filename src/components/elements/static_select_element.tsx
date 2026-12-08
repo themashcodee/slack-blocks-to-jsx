@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { StaticSelectElement as StaticSelectElementType } from "../../types";
 import { useGlobalData } from "../../store";
 import { merge_classes, useResettableState } from "../../utils";
-import { TextObject } from "../composition_objects/text_object";
+import { PlainText } from "../composition_objects/text_object";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
@@ -79,10 +79,16 @@ export const StaticSelectElement = (props: TextObjectProps) => {
       selected_option: option,
     });
   };
-  const [ask, confirm_dialog] = useConfirm(confirm, select, `${action_id}|${initial_value}`);
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    select,
+    JSON.stringify([action_id, initial_value]),
+  );
 
   // Native buttons: Tab moves between them, Enter/Space choose. No listbox role, since there is
   // no arrow-key navigation to back it up.
+  // Option text is plain_text only: render it literally (PlainText), never as mrkdwn, so a
+  // URL-shaped label cannot put a link inside the option button.
   const renderOption = (option: (typeof allOptions)[number], key: string | number) => (
     <button
       type="button"
@@ -91,7 +97,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
       className="w-full text-left h-7 px-6 flex items-center select-none cursor-pointer hover:bg-blue-primary hover:text-white-primary dark:hover:bg-dark-link focus:bg-blue-primary focus:text-white-primary focus:outline-none"
       onClick={() => ask(option.value)}
     >
-      <TextObject data={option.text} />
+      <PlainText data={option.text} />
     </button>
   );
 
@@ -131,7 +137,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
                 : "text-black-primary.3 dark:text-dark-text-secondary",
             ])}
           >
-            <TextObject
+            <PlainText
               data={
                 selected_option?.text ??
                 placeholder ?? {
@@ -177,7 +183,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
                 ? option_groups.map((group, gi) => (
                     <div key={gi} role="group" aria-label={group.label.text}>
                       <div className="px-6 py-1 text-xs font-semibold text-black-secondary dark:text-dark-text-secondary uppercase">
-                        <TextObject data={group.label} />
+                        <PlainText data={group.label} />
                       </div>
                       {group.options
                         .filter((option) =>

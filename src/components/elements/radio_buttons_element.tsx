@@ -32,7 +32,11 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
       selected_option: option,
     });
   };
-  const [ask, confirm_dialog] = useConfirm(confirm, apply, `${action_id}|${initial_value}`);
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    apply,
+    JSON.stringify([action_id, initial_value]),
+  );
 
   useEffect(() => {
     if (focus_on_load && inputRef.current) {

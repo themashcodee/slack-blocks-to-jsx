@@ -44,7 +44,7 @@ export const CheckboxesElement = (props: TextObjectProps) => {
   const [ask, confirm_dialog] = useConfirm(
     confirm,
     apply,
-    `${action_id}|${JSON.stringify(initial_values)}`,
+    JSON.stringify([action_id, initial_values]),
   );
 
   return (

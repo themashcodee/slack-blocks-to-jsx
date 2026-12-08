@@ -65,7 +65,8 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
  * otherwise shows the dialog. Only the intent is stored, never a callback: on confirm it goes to
  * the `apply` of the current render, so it sees the current hooks, options and selection (and
  * `apply` drops it if they no longer allow it). A pending choice dies when `confirm` is removed or
- * `identity` (the element's definition) changes, so it can never be revived later.
+ * `identity` (the element's definition, as a structural key such as `JSON.stringify([...])`)
+ * changes, so it can never be revived later.
  * Render `dialog` next to the element.
  */
 export function useConfirm<T>(

@@ -151,7 +151,9 @@ test("every interactive element reports a block_actions-shaped payload with its 
   const select = container.querySelector("#team");
   await click(select.querySelector("#static_select_dropdown_button"));
   const option_text = [
-    ...select.querySelectorAll("#static_select_popup p, #static_select_popup div"),
+    ...select.querySelectorAll(
+      "#static_select_popup p, #static_select_popup div, #static_select_popup button",
+    ),
   ]
     .filter((el) => el.textContent === "Option y")
     .pop();
@@ -426,7 +428,7 @@ test("the hooks prop is current: replacing or removing onAction never calls an o
   const interact = async () => {
     await click(buttonByText(container, "Go"));
     await click(container.querySelector("#pick #static_select_dropdown_button"));
-    const option = [...container.querySelectorAll("#pick #static_select_popup div")]
+    const option = [...container.querySelectorAll("#pick #static_select_popup button")]
       .filter((el) => el.textContent === "Option x")
       .pop();
     await click(option);
@@ -768,7 +770,7 @@ test("picking after a partial search clears the query and shows the pick", async
   const search = select.querySelector('input[type="text"]');
   const trigger = select.querySelector("#static_select_dropdown_button");
   const shown = () =>
-    [...select.querySelectorAll("#static_select_popup div")].filter((el) =>
+    [...select.querySelectorAll("#static_select_popup button")].filter((el) =>
       /^Option \w+$/.test(el.textContent),
     );
   await click(trigger);
@@ -1035,4 +1037,97 @@ test("Enter that commits an IME composition is not blocked in a plain_text_input
   assert.equal(enter({ isComposing: true }), false);
   assert.equal(enter({ keyCode: 229 }), false);
   assert.equal(enter({}), true);
+});
+
+// ---- review round 3 ---------------------------------------------------------------------
+
+test("a pending button confirm is cancelled when its value or url changes", async () => {
+  const calls = [];
+  const handler = (name) => (a) => calls.push([name, a.value, a.url]);
+  const blocks = (value, url) => [
+    {
+      type: "actions",
+      block_id: "b",
+      elements: [
+        {
+          type: "button",
+          action_id: "act",
+          text: text("Do it"),
+          value,
+          ...(url ? { url } : {}),
+          confirm: confirmObject,
+        },
+      ],
+    },
+  ];
+  const props = (value, url, name = "A") =>
+    messageProps(blocks(value, url), { hooks: { onAction: handler(name) } });
+  const { container, rerender } = await mount(Message, props("item-1", "https://a.example"));
+  const open = () => click(buttonByText(container, "Do it"));
+
+  // unchanged definition: the confirmed action goes through
+  await open();
+  await rerender(props("item-1", "https://a.example"));
+  await yes(container);
+
+  // same action_id and url, different value: the pending confirm is gone
+  await open();
+  await rerender(props("item-2", "https://a.example"));
+  assert.equal(dialogOpen(container), false);
+
+  // same value, different url: gone too
+  await open();
+  await rerender(props("item-2", "https://b.example"));
+  assert.equal(dialogOpen(container), false);
+
+  // cancel reports nothing
+  await open();
+  await click(buttonByText(container, "No"));
+
+  // hooks replaced while open: the current hook gets the (unchanged) action
+  await open();
+  await rerender(props("item-2", "https://b.example", "B"));
+  await yes(container);
+
+  assert.deepEqual(calls, [
+    ["A", "item-1", "https://a.example"],
+    ["B", "item-2", "https://b.example"],
+  ]);
+});
+
+test("select option labels are literal plain text with no link inside the option", async () => {
+  const actions = [];
+  const label = "https://example.com *bold* _it_ :smile:";
+  const literal = "https://example.com *bold* _it_ 😄";
+  const option = { text: text(label), value: "v" };
+  const blocks = [
+    input("s", { type: "static_select", action_id: "single", options: [option, opt("x")] }),
+    input("m", { type: "multi_static_select", action_id: "multi", options: [option] }),
+  ];
+  const { container } = await mount(
+    Message,
+    messageProps(blocks, { hooks: { onAction: (a) => actions.push(a) } }),
+  );
+
+  const single = container.querySelector("#single");
+  await click(single.querySelector("#static_select_dropdown_button"));
+  const button = single.querySelector("#static_select_popup button");
+  assert.equal(button.textContent, literal);
+  assert.equal(button.querySelector("a, button, input, strong, em, b, i"), null);
+  await click(button);
+  // the chosen label is literal too
+  assert.ok(single.textContent.includes(literal));
+  assert.equal(single.querySelector("a"), null);
+
+  const multi = container.querySelector("#multi");
+  await click(multi.querySelector("#static_select_dropdown_button"));
+  const row = multi.querySelector("#static_select_popup label");
+  assert.equal(row.textContent, literal);
+  assert.equal(row.querySelector("a, button, strong, em, b, i"), null);
+  await click(row.querySelector("input"));
+
+  assert.deepEqual(actions, [
+    { type: "static_select", block_id: "s", action_id: "single", selected_option: option },
+    { type: "multi_static_select", block_id: "m", action_id: "multi", selected_options: [option] },
+  ]);
 });

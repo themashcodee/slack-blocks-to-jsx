@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MultiStaticSelectElement as MultiStaticSelectElementType } from "../../types";
 import { useGlobalData } from "../../store";
 import { useResettableState } from "../../utils";
-import { TextObject } from "../composition_objects";
+import { PlainText } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type MultiStaticSelectElementProps = {
@@ -93,7 +93,7 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   const [ask, confirm_dialog] = useConfirm(
     confirm,
     apply,
-    `${action_id}|${JSON.stringify(initial_values)}`,
+    JSON.stringify([action_id, initial_values]),
   );
 
   const toggleOption = (value: string) => {
@@ -136,7 +136,7 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
               {selected.length} selected
             </span>
           ) : (
-            <TextObject
+            <PlainText
               data={
                 placeholder ?? {
                   type: "plain_text",
@@ -196,7 +196,8 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
                   }}
                   className="shrink-0"
                 />
-                <TextObject data={option.text} />
+                {/* plain_text only: literal, so no link inside the checkbox label */}
+                <PlainText data={option.text} />
               </label>
             ))}
           </div>
