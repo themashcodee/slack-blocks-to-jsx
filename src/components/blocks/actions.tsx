@@ -16,7 +16,7 @@ export const Actions = (props: ActionsProps) => {
       <div className="flex flex-wrap">
         {elements.map((element, i) => (
           <div key={i} className="mt-2 mr-2">
-            {getElementComponent(element)}
+            {getElementComponent(element, block_id)}
           </div>
         ))}
       </div>

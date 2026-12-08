@@ -1,5 +1,6 @@
 import React, { ReactNode, createContext, useContext, useState } from "react";
 import {
+  OptionObject,
   RichTextSectionUser,
   RichTextSectionChannel,
   RichTextSectionBroadcast,
@@ -46,6 +47,25 @@ type LinkInput = {
   rel?: string;
 };
 
+/**
+ * What an interactive element reports through `hooks.onAction`. Field names follow Slack's
+ * `block_actions` payload. `block_id` / `action_id` are whatever the blocks set (Slack would
+ * generate missing ones; this library cannot, so they are `undefined` when the payload omits them).
+ */
+export type BlockAction = {
+  type: string;
+  block_id: string | undefined;
+  action_id: string | undefined;
+  /** button `value`, or the current text of a plain_text_input */
+  value?: string;
+  /** static_select, radio_buttons */
+  selected_option?: OptionObject;
+  /** multi_static_select, checkboxes: the full selection after the change */
+  selected_options?: OptionObject[];
+  /** button `url`; when `onAction` is set the library reports it instead of opening it */
+  url?: string;
+};
+
 type Hooks = {
   user?: (data: UserWithStyle) => ReactNode;
   channel?: (data: ChannelWithStyle) => ReactNode;
@@ -74,6 +94,13 @@ type Hooks = {
    * with no `href` instead, so a hook never receives a `javascript:`-style URL.
    */
   link?: (input: LinkInput) => ReactNode;
+  /**
+   * Called when the user interacts with a button, static_select, multi_static_select,
+   * radio_buttons, checkboxes or plain_text_input. Elements keep their own local state either way.
+   *
+   * When set, a button with a `url` reports it here and never calls `window.open`.
+   */
+  onAction?: (action: BlockAction) => void;
 };
 
 export type GlobalStore = {
@@ -117,7 +144,9 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
   const [users, setUsers] = useState<User[]>(data?.users || []);
   const [channels, setChannels] = useState<Channel[]>(data?.channels || []);
   const [user_groups, setUserGroups] = useState<UserGroup[]>(data?.user_groups || []);
-  const [hooks, setHooks] = useState<Hooks>(defaultHooks || {});
+  const [hooks_state, setHooks] = useState<Hooks>(defaultHooks || {});
+  // Prefer the latest `hooks` prop so callbacks such as onAction never go stale.
+  const hooks = defaultHooks ?? hooks_state;
 
   const transform = customUrlTransform ?? safeUrl;
   const urlTransform: GlobalStore["urlTransform"] = (url, kind) =>

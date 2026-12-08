@@ -17,7 +17,7 @@ export const ContextActions = (props: ContextActionsProps) => {
         {elements.slice(0, 5).map((element, i) => {
           return (
             <div key={i} className="mt-2 mr-2">
-              {getElementComponent(element)}
+              {getElementComponent(element, block_id)}
             </div>
           );
         })}

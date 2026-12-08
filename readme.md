@@ -19,6 +19,8 @@ A React library that renders Slack Block Kit components as JSX with pixel-perfec
 - [Rich Text Support](#rich-text-support)
 - [Dark Mode](#dark-mode)
 - [Hooks API](#hooks-api)
+- [Handling Interactions](#handling-interactions)
+- [Modal](#modal)
 - [Data Props](#automatic-mention-replacement)
 - [URL Safety](#url-safety)
 - [TypeScript](#typescript-support)
@@ -272,6 +274,7 @@ Hooks allow you to customize how specific elements are rendered.
 | `emoji`      | `data, defaultParser`                          | Custom emoji rendering               |
 | `date`       | `{ timestamp, format, link, fallback }`        | Custom date rendering                |
 | `link`       | `{ href, children, className, target?, rel? }` | Custom link/anchor rendering         |
+| `onAction`   | `BlockAction`                                  | Called when the user interacts — see [Handling Interactions](#handling-interactions) |
 
 ### Examples
 
@@ -362,6 +365,72 @@ Hooks allow you to customize how specific elements are rendered.
 
 The hook is only called with a URL that passed [`urlTransform`](#url-safety). A rejected URL (a `javascript:` link, say) skips the hook and renders as an inert `<a>` with no `href`.
 
+## Handling Interactions
+
+`hooks.onAction` tells you what the user clicked, picked or typed, using the field names of Slack's `block_actions` payload. Elements keep their own state as before; the hook just reports it, so you can rebuild the blocks (for example, show a follow-up question once an answer is picked).
+
+```ts
+type BlockAction = {
+  type: string; // the element type, e.g. "radio_buttons"
+  block_id: string | undefined; // the parent block's block_id
+  action_id: string | undefined;
+  value?: string; // button value, or the plain_text_input text
+  selected_option?: OptionObject; // static_select, radio_buttons
+  selected_options?: OptionObject[]; // multi_static_select, checkboxes (full selection)
+  url?: string; // button url
+};
+```
+
+| Element               | Fires on              | Reports                            |
+| --------------------- | --------------------- | ---------------------------------- |
+| `button`              | click (after confirm) | `value`, `url`                     |
+| `static_select`       | option picked         | `selected_option`                  |
+| `radio_buttons`       | option picked         | `selected_option`                  |
+| `multi_static_select` | option toggled        | `selected_options` (after change)  |
+| `checkboxes`          | box toggled           | `selected_options` (after change)  |
+| `plain_text_input`    | every change          | `value`                            |
+
+```tsx
+const [answers, setAnswers] = useState<Record<string, BlockAction>>({});
+
+<Message
+  blocks={buildBlocks(answers)}
+  hooks={{ onAction: (a) => a.block_id && setAnswers((prev) => ({ ...prev, [a.block_id!]: a })) }}
+/>;
+```
+
+**Navigation.** With `onAction` set, a button with a `url` reports it and never opens it (also after a confirm dialog), so a preview cannot navigate away. Without `onAction`, the button opens the URL in a new tab only if it passes [`urlTransform`](#url-safety) as a `link`.
+
+**Block identity.** Blocks are keyed by `block_id` (position when absent), so give rebuilt blocks stable `block_id`s and an element's state follows its block when blocks are inserted or removed above it. Changing an element's `initial_option` / `initial_options` / `initial_value` resets its state to the new value.
+
+## Modal
+
+`Modal` renders `view.blocks` inside Slack's modal chrome: app icon and title with an X, a scrolling body, and a footer with a close button plus a primary submit button when `view.submit` is set. It is a plain box inside the same themed `#slack_blocks_to_jsx` root, not a portal or overlay; position it yourself.
+
+```tsx
+import { Modal } from "slack-blocks-to-jsx";
+
+<Modal
+  view={{
+    title: { type: "plain_text", text: "Weekly pulse" },
+    submit: { type: "plain_text", text: "Submit" },
+    close: { type: "plain_text", text: "Cancel" }, // default "Cancel"
+    blocks,
+  }}
+  logo="/app-icon.png"
+  hooks={{ onAction }}
+  onSubmit={() => {}}
+  onClose={() => {}} // header X and the close button
+/>;
+```
+
+| Prop                                                     | Type                                    | Description                                         |
+| -------------------------------------------------------- | --------------------------------------- | --------------------------------------------------- |
+| `view`                                                   | `{ title, submit?, close?, blocks }`    | Slack view; `title`/`submit`/`close` are plain_text |
+| `logo`                                                   | `string`                                | App icon left of the title                          |
+| `onSubmit` / `onClose`                                   | `() => void`                            | Submit button / X and close button                  |
+| `theme`, `data`, `hooks`, `urlTransform`, `className`, `style` | same as [`Message`](#message-component-props) | `className`/`style` apply to the modal box   |
+
 ## Automatic Mention Replacement
 
 Pass user, channel, and usergroup data to automatically resolve mentions:
@@ -439,6 +508,9 @@ The library exports all types for full type safety:
 import type {
   // Main types
   Block,
+  BlockAction, // hooks.onAction payload
+  ModalProps,
+  ModalView,
 
   // Block types
   SectionBlock,
@@ -736,7 +808,7 @@ React 17, 18, and 19 are all supported.
 
 ### How do I handle interactive elements like buttons?
 
-Interactive elements (buttons, selects, checkboxes, etc.) render visually with built-in UI interactions like dropdowns, selection, and confirm dialogs. For custom business logic, use the component's structure to add your own event handling or wrap the Message component.
+Interactive elements (buttons, selects, checkboxes, etc.) render visually with built-in UI interactions like dropdowns, selection, and confirm dialogs. To react to them, pass `hooks.onAction` — see [Handling Interactions](#handling-interactions).
 
 ### How does the Markdown block differ from Rich Text?
 

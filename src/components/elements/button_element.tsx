@@ -1,30 +1,47 @@
 import { useState } from "react";
 import type { ButtonElement as ButtonElementType } from "../../types";
+import { useGlobalData } from "../../store";
 import { merge_classes } from "../../utils";
 import { TextObject } from "../composition_objects";
 import { ConfirmDialog } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: ButtonElementType;
+  block_id?: string;
 };
 
 export const ButtonElement = (props: TextObjectProps) => {
-  const { text, action_id, url, style, accessibility_label, confirm } = props.data;
+  const { text, action_id, url, value, style, accessibility_label, confirm } = props.data;
   const [showConfirm, setShowConfirm] = useState(false);
+  const { hooks, urlTransform } = useGlobalData();
+
+  // With onAction the host owns navigation: report the url, never open it.
+  const activate = () => {
+    if (hooks.onAction) {
+      hooks.onAction({
+        type: "button",
+        block_id: props.block_id,
+        action_id,
+        ...(value === undefined ? {} : { value }),
+        ...(url ? { url } : {}),
+      });
+      return;
+    }
+    const safe_url = urlTransform(url, "link");
+    if (safe_url) window.open(safe_url, "_blank");
+  };
 
   const handleClick = () => {
     if (confirm) {
       setShowConfirm(true);
-    } else if (url) {
-      window.open(url, "_blank");
+    } else {
+      activate();
     }
   };
 
   const handleConfirm = () => {
     setShowConfirm(false);
-    if (url) {
-      window.open(url, "_blank");
-    }
+    activate();
   };
 
   const handleCancel = () => {

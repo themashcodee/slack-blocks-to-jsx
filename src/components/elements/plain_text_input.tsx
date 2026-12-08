@@ -1,81 +1,73 @@
-import { useEffect, useState } from "react";
 import type { PlainTextInputElement as PlainTextInputElementType } from "../../types";
+import { useGlobalData } from "../../store";
+import { useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects/text_object";
 
 type TextObjectProps = {
   data: PlainTextInputElementType;
+  block_id?: string;
+  /** the parent input block's label, used as the accessible name */
+  label?: string;
 };
 
 export const PlaintTextInput = (props: TextObjectProps) => {
-  const {
-    action_id,
-    dispatch_action_config,
-    focus_on_load,
-    initial_value,
-    max_length,
-    min_length,
-    multiline,
-    placeholder,
-  } = props.data;
-  const [visible, setVisible] = useState(focus_on_load ?? false);
-  const [value, setValue] = useState(initial_value || "");
+  const { action_id, initial_value, max_length, min_length, multiline, placeholder } = props.data;
+  const [value, setValue] = useResettableState(initial_value || "", initial_value || "");
+  const { hooks } = useGlobalData();
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
+  const onChange = (next: string) => {
+    setValue(next);
+    hooks.onAction?.({
+      type: "plain_text_input",
+      block_id: props.block_id,
+      action_id,
+      value: next,
+    });
+  };
 
-      if (
-        target.id !== "static_select_popup" &&
-        target.id !== "static_select_dropdown_button" &&
-        target.parentElement?.id !== "static_select_popup" &&
-        target.parentElement?.id !== "static_select_dropdown_button"
-      )
-        setVisible(false);
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
+  const field_props = {
+    value,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange(e.target.value),
+    minLength: min_length,
+    maxLength: max_length,
+    "aria-label": props.label ?? placeholder?.text ?? "Write something",
+  };
 
   return (
     <div
       id={action_id}
       className="relative text-small w-full slack_blocks_to_jsx__plain_text_input_element"
-      tabIndex={0}
     >
-      {!value && placeholder && (
-        <div className="absolute left-2 top-2 text-black-primary.3 dark:text-dark-text-secondary">
-          <TextObject data={placeholder} />
+      {!value && (
+        <div
+          className={
+            multiline
+              ? "absolute left-2 top-2 pointer-events-none text-black-primary.3 dark:text-dark-text-secondary"
+              : "absolute left-2 inset-y-0 flex items-center pointer-events-none text-black-primary.3 dark:text-dark-text-secondary"
+          }
+        >
+          <TextObject data={placeholder ?? { type: "plain_text", text: "Write something" }} />
         </div>
       )}
 
-      {!value && !placeholder && (
-        <div className="absolute left-2 top-2 text-black-primary.3 dark:text-dark-text-secondary">
-          <TextObject
-            data={{
-              type: "plain_text",
-              text: "Write something",
-            }}
-          />
-        </div>
+      {multiline ? (
+        <textarea
+          {...field_props}
+          className="w-full focus:outline-none rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary p-2"
+          style={{
+            maxHeight: "200px",
+            minHeight: "80px",
+            height: "100px",
+          }}
+        ></textarea>
+      ) : (
+        <input
+          {...field_props}
+          type="text"
+          className="w-full py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"
+        />
       )}
-
-      <textarea
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        className="w-full focus:outline-none rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary p-2"
-        minLength={min_length}
-        maxLength={max_length}
-        style={{
-          maxHeight: "200px",
-          minHeight: "80px",
-          height: "100px",
-        }}
-        aria-label="Select an item"
-      ></textarea>
     </div>
   );
 };

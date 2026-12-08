@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import type { CheckboxesElement as CheckboxesElementType } from "../../types";
+import { useGlobalData } from "../../store";
+import { useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
 import { ConfirmDialog } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: CheckboxesElementType;
+  block_id?: string;
 };
 
 export const CheckboxesElement = (props: TextObjectProps) => {
   const { action_id, options, focus_on_load, initial_options, confirm } = props.data;
-  const [selected, setSelected] = useState(
-    initial_options ? initial_options.map((option) => option.value) : [],
+  const initial_values = initial_options ? initial_options.map((option) => option.value) : [];
+  const [selected, setSelected] = useResettableState(
+    initial_values,
+    JSON.stringify(initial_values),
   );
+  const { hooks } = useGlobalData();
   const input_ref = useRef<HTMLInputElement>(null);
   const [pendingChange, setPendingChange] = useState<{
     value: string;
@@ -27,11 +33,14 @@ export const CheckboxesElement = (props: TextObjectProps) => {
   }, [focus_on_load]);
 
   const applyChange = (value: string, checked: boolean) => {
-    if (checked) {
-      setSelected([...selected, value]);
-    } else {
-      setSelected(selected.filter((v) => v !== value));
-    }
+    const next = checked ? [...selected, value] : selected.filter((v) => v !== value);
+    setSelected(next);
+    hooks.onAction?.({
+      type: "checkboxes",
+      block_id: props.block_id,
+      action_id,
+      selected_options: next.flatMap((v) => options.filter((option) => option.value === v)),
+    });
   };
 
   const handleChange = (value: string, checked: boolean) => {

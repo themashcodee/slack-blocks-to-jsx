@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MultiStaticSelectElement as MultiStaticSelectElementType } from "../../types";
+import { useGlobalData } from "../../store";
+import { useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects";
 
 type MultiStaticSelectElementProps = {
   data: MultiStaticSelectElementType;
+  block_id?: string;
 };
 
 export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) => {
@@ -17,21 +20,19 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
     max_selected_items,
   } = props.data;
   const [visible, setVisible] = useState(focus_on_load ?? false);
-  const [selected, setSelected] = useState<string[]>(
-    initial_options ? initial_options.map((opt) => opt.value) : [],
+  const initial_values = initial_options ? initial_options.map((opt) => opt.value) : [];
+  const [selected, setSelected] = useResettableState<string[]>(
+    initial_values,
+    JSON.stringify(initial_values),
   );
   const [search, setSearch] = useState("");
+  const { hooks } = useGlobalData();
+  const root_ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // Containment, not ids: see static_select_element.tsx.
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        target.id !== "static_select_popup" &&
-        target.id !== "static_select_dropdown_button" &&
-        target.parentElement?.id !== "static_select_popup" &&
-        target.parentElement?.id !== "static_select_dropdown_button"
-      )
-        setVisible(false);
+      if (!root_ref.current?.contains(e.target as Node)) setVisible(false);
     };
 
     document.addEventListener("mousedown", handleClickOutside);
@@ -48,16 +49,25 @@ export const MultiStaticSelectElement = (props: MultiStaticSelectElementProps) =
   );
 
   const toggleOption = (value: string) => {
+    let next: string[];
     if (selected.includes(value)) {
-      setSelected(selected.filter((v) => v !== value));
+      next = selected.filter((v) => v !== value);
     } else {
       if (max_selected_items && selected.length >= max_selected_items) return;
-      setSelected([...selected, value]);
+      next = [...selected, value];
     }
+    setSelected(next);
+    hooks.onAction?.({
+      type: "multi_static_select",
+      block_id: props.block_id,
+      action_id,
+      selected_options: next.flatMap((v) => allOptions.filter((option) => option.value === v)),
+    });
   };
 
   return (
     <div
+      ref={root_ref}
       id={action_id}
       className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary slack_blocks_to_jsx__multi_static_select_element"
       tabIndex={0}

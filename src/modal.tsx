@@ -1,0 +1,104 @@
+import { BlockList, useActiveTheme } from "./block_list";
+import { PlainText } from "./components/composition_objects";
+import { GlobalProvider } from "./store";
+import { Block, TextObject } from "./types";
+import { merge_classes } from "./utils";
+import type { MessageProps } from "./message";
+
+export type ModalView = {
+  title: TextObject<"plain_text">;
+  /** The primary button. Omit it and the footer only shows the close button, as in Slack. */
+  submit?: TextObject<"plain_text">;
+  /** The secondary button. Defaults to "Cancel". */
+  close?: TextObject<"plain_text">;
+  blocks: Block[];
+};
+
+export type ModalProps = Pick<
+  MessageProps,
+  "theme" | "data" | "hooks" | "urlTransform" | "className" | "style"
+> & {
+  view: ModalView;
+  /** App icon shown left of the title. */
+  logo?: string;
+  onSubmit?: () => void;
+  /** Called by both the header X and the footer close button. */
+  onClose?: () => void;
+};
+
+/**
+ * Slack's modal chrome around `view.blocks`. A plain box, not a portal or overlay: the host
+ * decides where it sits. The body scrolls once the box hits its max height.
+ */
+export const Modal = (props: ModalProps) => {
+  const { view, logo, theme, data, hooks, urlTransform, className = "", style } = props;
+  const activeTheme = useActiveTheme(theme);
+
+  return (
+    <GlobalProvider data={data} hooks={hooks} urlTransform={urlTransform}>
+      <div id="slack_blocks_to_jsx" data-theme={activeTheme}>
+        <div
+          role="dialog"
+          aria-label={view.title.text}
+          className={merge_classes([
+            "slack_blocks_to_jsx styles_enabled slack_blocks_to_jsx__modal",
+            "flex flex-col w-full max-w-[520px] max-h-[85vh] overflow-hidden rounded-lg",
+            "border border-solid border-black-primary.3 dark:border-dark-border",
+            "bg-white-primary text-black-primary dark:bg-dark-bg-primary dark:text-dark-text-primary",
+            "shadow-[0_18px_48px_0_rgba(0,0,0,0.35)]",
+            className,
+          ])}
+          style={style}
+        >
+          <div className="flex items-center gap-3 px-6 py-5 shrink-0 slack_blocks_to_jsx__modal_header">
+            {logo && <img src={logo} alt="" className="w-6 h-6 rounded shrink-0" />}
+            <h2 className="grow font-black text-[22px] leading-7 truncate">
+              <PlainText data={view.title} />
+            </h2>
+            <button
+              type="button"
+              aria-label="Close"
+              className="shrink-0 w-8 h-8 flex items-center justify-center rounded text-black-secondary dark:text-dark-text-secondary hover:bg-gray-secondary dark:hover:bg-dark-bg-secondary"
+              onClick={props.onClose}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                fill="none"
+                viewBox="0 0 24 24"
+                strokeWidth="2"
+                stroke="currentColor"
+                className="w-5 h-5"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <div className="grow min-h-0 overflow-y-auto px-6 pb-4 slack_blocks_to_jsx__modal_body">
+            <BlockList blocks={view.blocks} />
+          </div>
+
+          <div className="flex justify-end gap-3 px-6 py-4 shrink-0 border-0 border-t border-solid border-gray-primary dark:border-dark-border slack_blocks_to_jsx__modal_footer">
+            <button
+              type="button"
+              className="h-9 min-w-[80px] px-3 rounded font-bold text-[15px] border border-solid border-black-primary.3 dark:border-dark-border text-black-primary dark:text-dark-text-primary"
+              onClick={props.onClose}
+            >
+              <PlainText data={view.close ?? { type: "plain_text", text: "Cancel" }} />
+            </button>
+
+            {view.submit && (
+              <button
+                type="button"
+                className="h-9 min-w-[80px] px-3 rounded font-bold text-[15px] bg-green-primary text-white-primary"
+                onClick={props.onSubmit}
+              >
+                <PlainText data={view.submit} />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </GlobalProvider>
+  );
+};

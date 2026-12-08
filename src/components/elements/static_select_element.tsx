@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { StaticSelectElement as StaticSelectElementType } from "../../types";
+import { useGlobalData } from "../../store";
+import { merge_classes, useResettableState } from "../../utils";
 import { TextObject } from "../composition_objects/text_object";
 import { ConfirmDialog } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
   data: StaticSelectElementType;
+  block_id?: string;
 };
 
 export const StaticSelectElement = (props: TextObjectProps) => {
@@ -12,23 +15,18 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     props.data;
   const [visible, setVisible] = useState(focus_on_load ?? false);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState(
-    initial_option && "value" in initial_option ? initial_option.value : "",
-  );
+  const initial_value = initial_option && "value" in initial_option ? initial_option.value : "";
+  const [selected, setSelected] = useResettableState(initial_value, initial_value);
   const [pendingValue, setPendingValue] = useState("");
   const [showConfirm, setShowConfirm] = useState(false);
+  const { hooks } = useGlobalData();
+  const root_ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    // Containment, not ids: a mousedown on an option's text used to close the popup before the
+    // option's click could fire, and fixed ids collide between several selects.
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-
-      if (
-        target.id !== "static_select_popup" &&
-        target.id !== "static_select_dropdown_button" &&
-        target.parentElement?.id !== "static_select_popup" &&
-        target.parentElement?.id !== "static_select_dropdown_button"
-      )
-        setVisible(false);
+      if (!root_ref.current?.contains(e.target as Node)) setVisible(false);
     };
 
     document.addEventListener("mousedown", handleClickOutside);
@@ -49,20 +47,32 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     return option.text.text.toLowerCase().includes(search.toLowerCase());
   });
 
+  const selected_option = allOptions.find((option) => option.value === selected);
+
+  const select = (value: string) => {
+    setVisible(false);
+    setSelected(value);
+    const option = allOptions.find((o) => o.value === value);
+    hooks.onAction?.({
+      type: "static_select",
+      block_id: props.block_id,
+      action_id,
+      selected_option: option,
+    });
+  };
+
   const handleSelectOption = (value: string) => {
     if (confirm) {
       setPendingValue(value);
       setShowConfirm(true);
     } else {
-      setVisible(false);
-      setSelected(value);
+      select(value);
     }
   };
 
   const handleConfirm = () => {
     setShowConfirm(false);
-    setVisible(false);
-    setSelected(pendingValue);
+    select(pendingValue);
     setPendingValue("");
   };
 
@@ -74,6 +84,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
   return (
     <>
       <div
+        ref={root_ref}
         id={action_id}
         className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary"
         tabIndex={0}
@@ -130,9 +141,17 @@ export const StaticSelectElement = (props: TextObjectProps) => {
         />
 
         {!search && (
-          <div className="absolute w-full h-full pointer-events-none flex items-center text-black-primary.3 dark:text-dark-text-secondary">
+          <div
+            className={merge_classes([
+              "absolute w-full h-full pointer-events-none flex items-center",
+              selected_option
+                ? "text-black-primary dark:text-dark-text-primary"
+                : "text-black-primary.3 dark:text-dark-text-secondary",
+            ])}
+          >
             <TextObject
               data={
+                selected_option?.text ??
                 placeholder ?? {
                   type: "plain_text",
                   text: "Pick an option",
