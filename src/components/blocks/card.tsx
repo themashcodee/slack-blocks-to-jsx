@@ -81,7 +81,7 @@ export const Card = (props: CardProps) => {
         {boundedActions && boundedActions.length > 0 && (
           <div className="flex flex-wrap gap-2 mt-2 slack_blocks_to_jsx__card_actions">
             {boundedActions.map((btn, i) => (
-              <ButtonElement key={btn.action_id || i} data={btn} />
+              <ButtonElement key={btn.action_id || i} data={btn} block_id={block_id} />
             ))}
           </div>
         )}

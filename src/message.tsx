@@ -4,6 +4,7 @@ import { GlobalProvider, GlobalStore } from "./store";
 import { Block } from "./types";
 import { merge_classes, sanitizeBlocksForSlack } from "./utils";
 import type { UrlTransform } from "./utils";
+import { safeUrl } from "./utils/safe_url";
 
 type Props = {
   /**
@@ -83,6 +84,10 @@ export const Message = (props: Props) => {
     );
   }
 
+  // The logo is an <img src> sink like any other: it follows the host's urlTransform. Only
+  // here: the wrapperless view never renders it.
+  const safe_logo = logo ? (urlTransform ?? safeUrl)(logo, "image") : undefined;
+
   return (
     <GlobalProvider data={data} hooks={hooks} urlTransform={urlTransform}>
       <div
@@ -113,7 +118,7 @@ export const Message = (props: Props) => {
           )}
 
           <div className="shrink-0">
-            <img src={logo} className="w-9 h-9" alt={name} />
+            {safe_logo && <img src={safe_logo} className="w-9 h-9" alt={name} />}
           </div>
 
           <div className="flex flex-col w-full">

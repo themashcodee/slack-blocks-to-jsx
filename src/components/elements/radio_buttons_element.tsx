@@ -6,6 +6,8 @@ import { TextObject } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type RadioButtonsElementProps = {
+  /** the parent input block's label: names the group */
+  label?: string;
   data: RadioButtonsElementType;
   block_id?: string;
 };
@@ -13,7 +15,10 @@ type RadioButtonsElementProps = {
 export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
   const { action_id, options, initial_option, focus_on_load, confirm } = props.data;
   const initial_value = initial_option?.value || "";
-  const [selected, setSelected] = useResettableState(initial_value, initial_value);
+  const [stored, setSelected] = useResettableState(initial_value, initial_value);
+  // A removed option is dropped for good, so it cannot come back selected if restored later.
+  const selected = options.some((o) => o.value === stored) ? stored : "";
+  if (selected !== stored) setSelected(selected);
   const { hooks } = useGlobalData();
   const inputRef = useRef<HTMLInputElement>(null);
   // The native radio group must be instance-scoped: action_id is only unique per block, and two
@@ -25,6 +30,7 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
     const option = options.find((o) => o.value === value);
     if (!option) return; // the host removed it while the confirm was open
     setSelected(value);
+    publish({ type: "radio_buttons", selected_option: option });
     hooks.onAction?.({
       type: "radio_buttons",
       block_id: props.block_id,
@@ -32,7 +38,7 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
       selected_option: option,
     });
   };
-  useElementState(props.block_id, action_id, {
+  const publish = useElementState(props.block_id, action_id, {
     type: "radio_buttons",
     selected_option: options.find((o) => o.value === selected) ?? null,
   });
@@ -50,7 +56,10 @@ export const RadioButtonsElement = (props: RadioButtonsElementProps) => {
 
   return (
     <div id={action_id} className="my-1 flex w-full slack_blocks_to_jsx__radio_buttons_element">
-      <fieldset className="flex flex-col gap-2">
+      <fieldset
+        className="flex flex-col gap-2"
+        aria-label={props.label?.trim() || "Choose an option"}
+      >
         {options.map((option, i) => {
           const { text, value, description } = option;
 

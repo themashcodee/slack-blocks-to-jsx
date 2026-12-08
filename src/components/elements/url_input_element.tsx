@@ -1,21 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { preventEnterSubmit, useResettableState, decodeSlackText } from "../../utils";
 import type { UrlTextInputElement } from "../../types";
 import { TextObject } from "../composition_objects";
-import { useElementState, useGlobalData } from "../../store";
+import { ElementState, useElementState, useGlobalData } from "../../store";
 
 type UrlInputElementProps = {
   block_id?: string;
+  /** the parent input block's label, used as the accessible name */
+  label?: string;
   data: UrlTextInputElement;
 };
 
 export const UrlInputElement = (props: UrlInputElementProps) => {
   const { action_id, initial_value, focus_on_load, placeholder } = props.data;
-  const [value, setValue] = useState(initial_value || "");
+  const [value, setValue] = useResettableState(initial_value || "", initial_value || "");
   const inputRef = useRef<HTMLInputElement>(null);
   const { hooks } = useGlobalData();
-  useElementState(props.block_id, action_id, { type: "url_text_input", value: value || null });
+  const entry = (v: string): ElementState => ({ type: "url_text_input", value: v || null });
+  const publish = useElementState(props.block_id, action_id, entry(value));
   const change = (next: string) => {
     setValue(next);
+    publish(entry(next));
     hooks.onAction?.({ type: "url_text_input", block_id: props.block_id, action_id, value: next });
   };
 
@@ -52,8 +57,12 @@ export const UrlInputElement = (props: UrlInputElementProps) => {
         type="url"
         value={value}
         onChange={(e) => change(e.target.value)}
+        onKeyDown={preventEnterSubmit}
         className="w-full py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"
-        aria-label="Enter a URL"
+        // blank label (Slack surveys use " ") → placeholder → default
+        aria-label={
+          props.label?.trim() || decodeSlackText(placeholder?.text ?? "").trim() || "Enter a URL"
+        }
       />
     </div>
   );

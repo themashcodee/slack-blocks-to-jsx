@@ -69,7 +69,8 @@ for (const [type, initial] of [
         elements: [{ type, action_id: "x", placeholder: text("Pick one"), ...initial }],
       },
     ]);
-    assert.doesNotMatch(filled, /Pick one/);
+    // the visual placeholder overlay is gone (the text may remain as the accessible name)
+    assert.doesNotMatch(filled, />Pick one</);
     assert.doesNotMatch(filled, /text-transparent/);
     assert.match(filled, /<input[^>]*class="[^"]*text-black-primary/);
   });

@@ -1,7 +1,7 @@
 import type { ButtonElement as ButtonElementType } from "../../types";
 import { useGlobalData } from "../../store";
 import { merge_classes } from "../../utils";
-import { TextObject } from "../composition_objects";
+import { PlainText } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
@@ -56,7 +56,8 @@ export const ButtonElement = (props: TextObjectProps) => {
         ])}
         onClick={() => ask(undefined)}
       >
-        <TextObject data={text} />
+        {/* plain_text only: literal, so a URL-shaped label is never a link inside the button */}
+        <PlainText data={text} />
       </button>
 
       {confirm_dialog}

@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { preventEnterSubmit, useResettableState } from "../../utils";
+import { useConfirm } from "../composition_objects/confirm_dialog";
 import type { DateTimePickerElement as DateTimePickerElementType } from "../../types";
-import { useElementState, useGlobalData } from "../../store";
+import { ElementState, useElementState, useGlobalData } from "../../store";
 
 type DateTimePickerElementProps = {
   block_id?: string;
+  /** the parent input block's label, used as the accessible name */
+  label?: string;
   data: DateTimePickerElementType;
 };
 
 const unixToDateAndTime = (timestamp?: number): { date: string; time: string } => {
-  if (!timestamp) return { date: "", time: "" };
+  if (timestamp == null) return { date: "", time: "" };
   const d = new Date(timestamp * 1000);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -21,27 +25,36 @@ const unixToDateAndTime = (timestamp?: number): { date: string; time: string } =
   };
 };
 
-// Local time, the inverse of unixToDateAndTime.
+// Local time, the inverse of unixToDateAndTime. A time the local clock skips (a DST gap) does not
+// round-trip and has no timestamp, so it is never reported as a different time than shown.
 const toUnix = (date: string, time: string): number | null => {
   const ms = new Date(`${date}T${time}`).getTime();
-  return date && time && !isNaN(ms) ? Math.floor(ms / 1000) : null;
+  if (!date || !time || isNaN(ms)) return null;
+  const unix = Math.floor(ms / 1000);
+  const back = unixToDateAndTime(unix);
+  return back.date === date && back.time === time ? unix : null;
 };
 
 export const DateTimePickerElement = (props: DateTimePickerElementProps) => {
-  const { action_id, initial_date_time, focus_on_load } = props.data;
-  const initial = unixToDateAndTime(initial_date_time);
-  const [date, setDate] = useState(initial.date);
-  const [time, setTime] = useState(initial.time);
+  const { action_id, initial_date_time, focus_on_load, confirm } = props.data;
+  // `unix` keeps the given timestamp exactly (seconds, DST-ambiguous times) until the user edits;
+  // only an edit rebuilds it from the minute-precision inputs.
+  const [{ date, time, unix }, setValue] = useResettableState(
+    { ...unixToDateAndTime(initial_date_time), unix: initial_date_time ?? null },
+    String(initial_date_time),
+  );
   const dateRef = useRef<HTMLInputElement>(null);
+  const name = props.label?.trim();
   const { hooks } = useGlobalData();
-  useElementState(props.block_id, action_id, {
+  const entry = (v: number | null): ElementState => ({
     type: "datetimepicker",
-    selected_date_time: toUnix(date, time),
+    selected_date_time: v,
   });
-  const change = (next_date: string, next_time: string) => {
-    setDate(next_date);
-    setTime(next_time);
+  const publish = useElementState(props.block_id, action_id, entry(unix));
+  const apply = ({ date: next_date, time: next_time }: { date: string; time: string }) => {
     const selected_date_time = toUnix(next_date, next_time);
+    setValue({ date: next_date, time: next_time, unix: selected_date_time });
+    publish(entry(selected_date_time));
     // Slack only has a value once both halves are set
     if (selected_date_time !== null) {
       hooks.onAction?.({
@@ -52,6 +65,12 @@ export const DateTimePickerElement = (props: DateTimePickerElementProps) => {
       });
     }
   };
+
+  const [ask, confirm_dialog] = useConfirm(
+    confirm,
+    apply,
+    JSON.stringify([action_id, initial_date_time]),
+  );
 
   useEffect(() => {
     if (focus_on_load && dateRef.current) {
@@ -68,17 +87,21 @@ export const DateTimePickerElement = (props: DateTimePickerElementProps) => {
         ref={dateRef}
         type="date"
         value={date}
-        onChange={(e) => change(e.target.value, time)}
+        onChange={(e) => ask({ date: e.target.value, time })}
         className="py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"
-        aria-label="Select a date"
+        aria-label={name ? `${name}, date` : "Select a date"}
+        onKeyDown={preventEnterSubmit}
       />
       <input
         type="time"
         value={time}
-        onChange={(e) => change(date, e.target.value)}
+        onChange={(e) => ask({ date, time: e.target.value })}
         className="py-1 px-2 h-7 min-h-[28px] rounded border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary text-black-primary focus:outline-none"
-        aria-label="Select a time"
+        aria-label={name ? `${name}, time` : "Select a time"}
+        onKeyDown={preventEnterSubmit}
       />
+
+      {confirm_dialog}
     </div>
   );
 };

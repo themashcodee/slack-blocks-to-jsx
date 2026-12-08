@@ -3,7 +3,8 @@ import { BlockList, useActiveTheme } from "./block_list";
 import { PlainText } from "./components/composition_objects";
 import { ElementState, GlobalProvider, ViewState } from "./store";
 import { Block, TextObject } from "./types";
-import { merge_classes } from "./utils";
+import { decodeSlackText, merge_classes } from "./utils";
+import { safeUrl } from "./utils/safe_url";
 import type { MessageProps } from "./message";
 
 export type ModalView = {
@@ -42,12 +43,21 @@ export type ModalProps = Pick<
 export const Modal = (props: ModalProps) => {
   const { view, logo, theme, data, hooks, urlTransform, className = "", style } = props;
   const activeTheme = useActiveTheme(theme);
+  // The logo is an <img src> sink like any other: it follows the host's urlTransform.
+  const safe_logo = logo ? (urlTransform ?? safeUrl)(logo, "image") : undefined;
 
   // ponytail: a ref, not state: values are only read on submit, so typing never re-renders the modal
-  const values = useRef<ViewState["values"]>({});
+  // Null-prototype maps: block_id and action_id come from the rendered blocks, and a key like
+  // "__proto__" or "constructor" must stay a plain key, never reach Object.prototype.
+  const values = useRef<ViewState["values"]>(Object.create(null));
   const reportState = useCallback(
     (block_id: string, action_id: string, state: ElementState | null) => {
-      const block = (values.current[block_id] = values.current[block_id] || {});
+      const block = (values.current[block_id] = Object.prototype.hasOwnProperty.call(
+        values.current,
+        block_id,
+      )
+        ? values.current[block_id]
+        : Object.create(null));
       if (state) block[action_id] = state;
       else {
         delete block[action_id];
@@ -62,7 +72,7 @@ export const Modal = (props: ModalProps) => {
       <div id="slack_blocks_to_jsx" data-theme={activeTheme}>
         <div
           role="dialog"
-          aria-label={view.title.text}
+          aria-label={decodeSlackText(view.title.text)}
           className={merge_classes([
             "slack_blocks_to_jsx styles_enabled slack_blocks_to_jsx__modal",
             "flex flex-col w-full max-w-[520px] max-h-[85vh] overflow-hidden rounded-lg",
@@ -74,7 +84,7 @@ export const Modal = (props: ModalProps) => {
           style={style}
         >
           <div className="flex items-center gap-3 px-6 py-5 shrink-0 slack_blocks_to_jsx__modal_header">
-            {logo && <img src={logo} alt="" className="w-6 h-6 rounded shrink-0" />}
+            {safe_logo && <img src={safe_logo} alt="" className="w-6 h-6 rounded shrink-0" />}
             <h2 className="grow font-black text-[22px] leading-7 truncate">
               <PlainText data={view.title} />
             </h2>

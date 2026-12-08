@@ -6,6 +6,8 @@ import { TextObject } from "../composition_objects";
 import { useConfirm } from "../composition_objects/confirm_dialog";
 
 type TextObjectProps = {
+  /** the parent input block's label: names the group */
+  label?: string;
   data: CheckboxesElementType;
   block_id?: string;
 };
@@ -13,18 +15,16 @@ type TextObjectProps = {
 export const CheckboxesElement = (props: TextObjectProps) => {
   const { action_id, options, focus_on_load, initial_options, confirm } = props.data;
   const initial_values = initial_options ? initial_options.map((option) => option.value) : [];
-  const [selected, setSelected] = useResettableState(
-    initial_values,
-    JSON.stringify(initial_values),
-  );
+  const [stored, setSelected] = useResettableState(initial_values, JSON.stringify(initial_values));
+  // A removed option is dropped for good (as in multi_static_select), so it cannot come back
+  // selected if the host restores it later.
+  const selected = stored.filter((v) => options.some((option) => option.value === v));
+  if (selected.length !== stored.length) setSelected(selected);
   const { hooks } = useGlobalData();
   const input_ref = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const first_value = options[0]?.value;
-    if (focus_on_load && input_ref.current && first_value && !selected.includes(first_value)) {
-      input_ref.current.focus();
-    }
+    if (focus_on_load) input_ref.current?.focus();
   }, [focus_on_load]);
 
   // Runs with the current render's options, selection and hooks, also when a confirm is
@@ -34,17 +34,14 @@ export const CheckboxesElement = (props: TextObjectProps) => {
     if (checked === selected.includes(value)) return;
     const next = checked ? [...selected, value] : selected.filter((v) => v !== value);
     setSelected(next);
-    hooks.onAction?.({
-      type: "checkboxes",
-      block_id: props.block_id,
-      action_id,
-      selected_options: next.flatMap((v) => options.filter((option) => option.value === v)),
-    });
+    publish(entry(next));
+    hooks.onAction?.({ block_id: props.block_id, action_id, ...entry(next) });
   };
-  useElementState(props.block_id, action_id, {
+  const entry = (values: string[]) => ({
     type: "checkboxes",
-    selected_options: selected.flatMap((v) => options.filter((option) => option.value === v)),
+    selected_options: values.flatMap((v) => options.filter((option) => option.value === v)),
   });
+  const publish = useElementState(props.block_id, action_id, entry(selected));
   const [ask, confirm_dialog] = useConfirm(
     confirm,
     apply,
@@ -54,7 +51,10 @@ export const CheckboxesElement = (props: TextObjectProps) => {
   return (
     <>
       <div id={action_id} className="my-1 flex w-full slack_blocks_to_jsx__checkboxes_element">
-        <fieldset className="flex flex-col gap-2">
+        <fieldset
+          className="flex flex-col gap-2"
+          aria-label={props.label?.trim() || "Choose options"}
+        >
           {options.map((option, i) => {
             const { text, value, description } = option;
 

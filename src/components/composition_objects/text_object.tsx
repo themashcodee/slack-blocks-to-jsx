@@ -1,6 +1,6 @@
 import { useGlobalData } from "../../store";
 import type { TextObject as TextObjectType } from "../../types";
-import { markdown_parser } from "../../utils";
+import { decodeSlackText, markdown_parser } from "../../utils";
 import { SlackEmoji } from "../../utils/markdown_parser/sub_elements/slack_emoji";
 
 type TextObjectProps = {
@@ -35,10 +35,12 @@ const EMOJI_SHORTCODE = /:([a-zA-Z0-9_\-+']+):/;
 /**
  * Renders a `plain_text` object literally: no mrkdwn, mentions or links, only `:emoji:`
  * shortcodes (unless `emoji: false`). Used where Slack only allows plain_text, such as input
- * labels and modal titles.
+ * labels and modal titles. Slack's own escapes (`&lt;`, `&gt;`, `&amp;`) are decoded once, as
+ * Slack shows them; the result is React text, never markup.
  */
 export const PlainText = (props: { data: TextObjectType }) => {
-  const { text, emoji } = props.data;
+  const { emoji } = props.data;
+  const text = decodeSlackText(props.data.text);
 
   if (emoji === false) return <>{text}</>;
 

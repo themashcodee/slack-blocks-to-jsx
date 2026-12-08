@@ -1,4 +1,5 @@
 import { AuthProviderBlock } from "../../types";
+import { useGlobalData } from "../../store";
 import { TextObject } from "../composition_objects";
 import { ButtonElement } from "../elements/button_element";
 import { OverflowMenuElement } from "../elements/overflow_menu_element";
@@ -22,15 +23,18 @@ export const AuthProvider = (props: AuthProviderProps) => {
   } = props.data;
 
   const initial = name?.text?.trim().charAt(0).toUpperCase() || "";
+  const { urlTransform } = useGlobalData();
+  // An <img src> sink like any other; a rejected icon falls back to the initial.
+  const safe_icon = urlTransform(icon_url, "image");
 
   return (
     <div
       id={block_id}
       className="mt-2 mb-1 flex items-center gap-3 w-full text-black-primary dark:text-dark-text-primary slack_blocks_to_jsx__auth_provider"
     >
-      {icon_url ? (
+      {safe_icon ? (
         <img
-          src={icon_url}
+          src={safe_icon}
           alt=""
           className="w-9 h-9 rounded-lg object-cover shrink-0 slack_blocks_to_jsx__auth_provider_icon"
         />
@@ -74,7 +78,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
       <div className="shrink-0 slack_blocks_to_jsx__auth_provider_action">
         {is_connected ? (
-          accessory && <OverflowMenuElement data={accessory} />
+          accessory && <OverflowMenuElement data={accessory} block_id={block_id} />
         ) : (
           <ButtonElement
             data={{
@@ -84,6 +88,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
               value,
               url: auth_url,
             }}
+            block_id={block_id}
           />
         )}
       </div>

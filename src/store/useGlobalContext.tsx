@@ -1,4 +1,11 @@
-import React, { ReactNode, createContext, useContext, useEffect, useState } from "react";
+import React, {
+  ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import {
   OptionObject,
   RichTextSectionUser,
@@ -214,6 +221,9 @@ export const useGlobalData = () => {
  * gets Slack's `view.state`. Covers initial values, resets and unmounts without user interaction.
  * Slack generates missing ids; this library cannot, so an element without a `block_id` and an
  * `action_id` is left out.
+ *
+ * Returns `publish(next)`: call it with the new value before `hooks.onAction`, so a host that
+ * submits from inside its handler already sees the change (the effect only runs after render).
  */
 export const useElementState = (
   block_id: string | undefined,
@@ -223,9 +233,17 @@ export const useElementState = (
   const { reportState } = useGlobalData();
   const json = JSON.stringify(state);
 
-  useEffect(() => {
+  // Layout effect: registered before the host's own layout effects and before paint, so even a
+  // submit fired right after mount sees initial values. useEffect on the server (no warning).
+  // Checked per call, not at import: a test or SSR setup may define `window` after loading us.
+  const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+  useIsomorphicLayoutEffect(() => {
     if (!reportState || !block_id || !action_id) return;
     reportState(block_id, action_id, JSON.parse(json));
     return () => reportState(block_id, action_id, null);
   }, [reportState, block_id, action_id, json]);
+
+  return (next: ElementState) => {
+    if (reportState && block_id && action_id) reportState(block_id, action_id, next);
+  };
 };
