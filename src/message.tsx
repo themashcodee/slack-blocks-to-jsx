@@ -49,7 +49,7 @@ export const Message = (props: Props) => {
     blocks,
     logo,
     name,
-    time = new Date(),
+    time,
     className = "",
     style,
     showBlockKitDebug = false,

@@ -2282,3 +2282,31 @@ test("two independently hydrated Modals keep separate radio groups", async () =>
   assert.deepEqual(containers.map((c) => radios(c).map((r) => r.checked)), [[true, false], [true, false]]);
   for (const r of roots) await act(async () => r.unmount());
 });
+
+test("the header time hydrates cleanly when server and viewer time zones differ", async () => {
+  const { hydrateRoot } = await import("react-dom/client");
+  const props = { ...messageProps([]), time: new Date(0) };
+  const html = ReactDOMServer.renderToString(React.createElement(Message, props)); // TZ=UTC
+  const container = document.createElement("div");
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const errors = [];
+  const original_error = console.error;
+  const original_tz = process.env.TZ;
+  console.error = (...args) => errors.push(args.join(" "));
+  process.env.TZ = "Asia/Kolkata"; // the viewer's browser
+  let root;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, React.createElement(Message, props), {
+        onRecoverableError: (e) => errors.push(String(e)),
+      });
+    });
+    assert.deepEqual(errors, []);
+    assert.match(container.querySelector(".slack_blocks_to_jsx--header").textContent, /05:30/);
+  } finally {
+    console.error = original_error;
+    process.env.TZ = original_tz;
+    await act(async () => root?.unmount());
+  }
+});
