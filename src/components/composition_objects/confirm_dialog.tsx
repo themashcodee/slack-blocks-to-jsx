@@ -11,10 +11,11 @@ type ConfirmDialogProps = {
 
 let dialog_count = 0;
 
-// Open dialogs, oldest first. Only the newest one holds focus, so two dialogs open at once (two
-// previews, or one opened from behind another) never fight over it.
-// ponytail: one page-wide stack; per-document stacks only if dialogs ever span iframes at once.
-const open_dialogs: Array<{ panel: () => HTMLElement | null; focus_first: () => void }> = [];
+type OpenDialog = { panel: () => HTMLElement | null; focus_first: () => void };
+// Open dialogs per document, oldest first. Only the newest one holds focus, so two dialogs open
+// at once (two previews, or one opened from behind another) never fight over it. Per document: a
+// dialog in an iframe cannot see focus moves in the parent page, so it must not disarm its trap.
+const stacks = new WeakMap<Document, OpenDialog[]>();
 
 const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -27,7 +28,8 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
   // The dialog only ever renders after a user interaction, never on the server, so a client-side
   // id is hydration-safe and exists from the first render (useInstanceId has none on React 17
   // until after mount, which would leave the dialog unnamed when it takes focus).
-  const [id] = useState(() => `sbtj-confirm-${++dialog_count}`);
+  const [n] = useState(() => ++dialog_count);
+  const id = `sbtj-confirm-${n}`;
 
   // Focus moves into the dialog on open and back to the opener on close (when it still exists).
   useEffect(() => {
@@ -36,6 +38,9 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
     // the dialog's own cancel button, never whatever a link hook rendered in the message
     const first = () => deny_ref.current?.focus();
     const entry = { panel: () => panel_ref.current, focus_first: first };
+    const doc = panel_ref.current?.ownerDocument ?? document;
+    const open_dialogs = stacks.get(doc) ?? [];
+    stacks.set(doc, open_dialogs);
     open_dialogs.push(entry);
     first();
     // Focus stays inside the newest dialog for its lifetime, even when something behind it calls
@@ -46,7 +51,6 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
     };
     // Also on the panel's shadow root: a focus move between two elements inside the same shadow
     // tree never reaches the document as a change.
-    const doc = panel_ref.current?.ownerDocument ?? document;
     const root = panel_ref.current?.getRootNode();
     const targets: Array<Document | ShadowRoot> =
       root && root !== doc ? [doc, root as ShadowRoot] : [doc];
@@ -88,10 +92,17 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center slack_blocks_to_jsx__confirm_dialog">
+    <div
+      className="fixed inset-0 flex items-center justify-center slack_blocks_to_jsx__confirm_dialog"
+      // A later dialog paints above an earlier one, matching focus (the newest holds it), so the
+      // pointer and the keyboard always act on the same dialog.
+      // ponytail: z-index only orders dialogs sharing a stacking context; a host ancestor with
+      // its own z-index/transform needs a portal into one shared overlay layer instead.
+      style={{ zIndex: 50 + n }}
+    >
       {/* the backdrop covers the viewport, so it is what an outside click lands on */}
       <div
-        className="absolute inset-0 bg-black bg-opacity-50 dark:bg-opacity-70"
+        className="absolute inset-0 bg-black-primary/50 dark:bg-black-primary/70"
         onClick={onCancel}
       />
 
@@ -102,7 +113,7 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-text`}
         onKeyDown={onKeyDown}
-        className="relative z-10 w-full max-w-[400px] bg-white dark:bg-dark-bg-secondary rounded-lg shadow-lg border border-gray-primary dark:border-dark-border"
+        className="relative z-10 w-full max-w-[400px] bg-white-primary dark:bg-dark-bg-secondary rounded-lg shadow-lg border border-gray-primary dark:border-dark-border"
       >
         <div className="px-5 pt-4 pb-3 border-b border-gray-primary dark:border-dark-border">
           <div

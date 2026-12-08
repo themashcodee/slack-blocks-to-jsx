@@ -2134,3 +2134,62 @@ test("withoutWrapper never runs urlTransform on the logo it does not render", ()
   assert.doesNotMatch(out, /logo\.svg/);
   assert.deepEqual(seen, []);
 });
+
+test("the newest confirm dialog paints above an older one, even earlier in the DOM", async () => {
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const first = await mount(Message, messageProps(blocks("one")));
+  const second = await mount(Message, messageProps(blocks("two")));
+  // the later preview's dialog opens first, then the earlier preview's
+  await click(buttonByText(second.container, "Go two"));
+  await click(buttonByText(first.container, "Go one"));
+  const z = (c) => Number(c.querySelector(".slack_blocks_to_jsx__confirm_dialog").style.zIndex);
+  assert.ok(document.activeElement === buttonByText(first.container, "No"));
+  assert.ok(z(first.container) > z(second.container), "focus and paint order agree");
+});
+
+test("the shipped CSS keeps the confirm overlay full-viewport", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../dist/style.css", import.meta.url), "utf8");
+  // a panel-sized rule on the overlay class let clicks beside the dialog reach the page
+  assert.doesNotMatch(css, /\.slack_blocks_to_jsx__confirm_dialog\s*\{[^}]*max-width/);
+  // and every background class the dialog uses exists in the shipped CSS (a missing one left the
+  // panel see-through): render one and check its bg-* classes against the stylesheet
+  const { container } = await mount(
+    Message,
+    messageProps([{ type: "actions", block_id: "bg", elements: [{ type: "button", action_id: "bg", text: text("Go bg"), confirm: sure }] }]),
+  );
+  await click(buttonByText(container, "Go bg"));
+  const classes = [...container.querySelectorAll(".slack_blocks_to_jsx__confirm_dialog, .slack_blocks_to_jsx__confirm_dialog *")]
+    .flatMap((el) => [...el.classList])
+    .filter((c) => /^bg-/.test(c));
+  assert.ok(classes.length >= 2);
+  const escape = (c) => c.replace(/[^\w-]/g, (ch) => `\\${ch}`);
+  for (const c of classes) assert.ok(css.includes(`.${escape(c)}{`), `${c} has a CSS rule`);
+});
+
+test("a confirm dialog in an iframe does not disarm the parent page's dialog", async () => {
+  // a second document stands in for the iframe's (happy-dom gives a src-less iframe none)
+  const idoc = new Window().document;
+  const blocks = (id) => [
+    { type: "actions", block_id: id, elements: [{ type: "button", action_id: id, text: text(`Go ${id}`), confirm: sure }] },
+  ];
+  const parent = await mount(Message, messageProps(blocks("one")));
+  const opener = buttonByText(parent.container, "Go one");
+  await click(opener);
+  const parent_deny = buttonByText(parent.container, "No");
+  assert.ok(document.activeElement === parent_deny);
+
+  const inner = idoc.createElement("div");
+  idoc.body.appendChild(inner);
+  const root = createRoot(inner);
+  await act(async () => root.render(React.createElement(Message, messageProps(blocks("two")))));
+  await click(buttonByText(inner, "Go two"));
+  assert.ok(idoc.activeElement === buttonByText(inner, "No"));
+
+  // focus escaping in the parent page still goes back to the parent's dialog
+  await act(async () => opener.focus());
+  assert.ok(document.activeElement === parent_deny);
+  await act(async () => root.unmount());
+});
