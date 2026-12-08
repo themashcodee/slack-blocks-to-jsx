@@ -2303,12 +2303,38 @@ test("the header time hydrates cleanly when server and viewer time zones differ"
       });
     });
     assert.deepEqual(errors, []);
+    assert.match(html, /00:00/, "static HTML keeps the (UTC) time");
     assert.match(container.querySelector(".slack_blocks_to_jsx--header").textContent, /05:30/);
   } finally {
     console.error = original_error;
     process.env.TZ = original_tz;
     await act(async () => root?.unmount());
   }
+});
+
+test("without a time prop, the header hydrates cleanly and shows the time once mounted", async () => {
+  const { hydrateRoot } = await import("react-dom/client");
+  const { time: _omit, ...props } = messageProps([]);
+  const html = ReactDOMServer.renderToString(React.createElement(Message, props));
+  const container = document.createElement("div");
+  container.innerHTML = html;
+  document.body.appendChild(container);
+  const errors = [];
+  const original_error = console.error;
+  console.error = (...args) => errors.push(args.join(" "));
+  let root;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, React.createElement(Message, props), {
+        onRecoverableError: (e) => errors.push(String(e)),
+      });
+    });
+  } finally {
+    console.error = original_error;
+  }
+  assert.deepEqual(errors, []);
+  assert.match(container.querySelector(".slack_blocks_to_jsx--header").textContent, /\d\d:\d\d/);
+  await act(async () => root.unmount());
 });
 
 test("users, channels and user groups passed after the first render resolve mentions", async () => {
