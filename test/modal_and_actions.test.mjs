@@ -2261,3 +2261,24 @@ test("select, radio and checkbox payloads carry only an option's known fields, n
   assert.equal(actions.length, 3);
   assert.doesNotMatch(JSON.stringify(actions), /custom:blocked|evil|extra/);
 });
+
+test("two independently hydrated Modals keep separate radio groups", async () => {
+  const { hydrateRoot } = await import("react-dom/client");
+  const view = modalProps([
+    input("r", { type: "radio_buttons", action_id: "r", options: [opt("X"), opt("Y")], initial_option: opt("X") }),
+  ]);
+  // each root is server-rendered on its own, as two separate SSR islands would be
+  const containers = [0, 1].map(() => {
+    const c = document.createElement("div");
+    c.innerHTML = ReactDOMServer.renderToString(React.createElement(Modal, view));
+    document.body.appendChild(c);
+    return c;
+  });
+  const roots = [];
+  for (const c of containers) await act(async () => roots.push(hydrateRoot(c, React.createElement(Modal, view))));
+  const radios = (c) => [...c.querySelectorAll('input[type="radio"]')];
+  const [a, b] = containers.map((c) => radios(c)[0].name);
+  assert.ok(a && b && a !== b, `separate group names (${a}, ${b})`);
+  assert.deepEqual(containers.map((c) => radios(c).map((r) => r.checked)), [[true, false], [true, false]]);
+  for (const r of roots) await act(async () => r.unmount());
+});
