@@ -2310,3 +2310,15 @@ test("the header time hydrates cleanly when server and viewer time zones differ"
     await act(async () => root?.unmount());
   }
 });
+
+test("users, channels and user groups passed after the first render resolve mentions", async () => {
+  const blocks = [{ type: "section", block_id: "s", text: { type: "mrkdwn", text: "hi <@U123> in <#C123>" } }];
+  const props = (data) => ({ ...messageProps(blocks), data });
+  const { container, rerender } = await mount(Message, props({ users: [], channels: [] }));
+  assert.doesNotMatch(container.textContent, /Alice|general/);
+  await rerender(
+    props({ users: [{ id: "U123", name: "Alice" }], channels: [{ id: "C123", name: "general" }] }),
+  );
+  assert.match(container.textContent, /@Alice/);
+  assert.match(container.textContent, /#general/);
+});

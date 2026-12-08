@@ -149,9 +149,6 @@ export type GlobalStore = {
    * optional block fields produce, so components can call it unconditionally.
    */
   urlTransform: (url: string | null | undefined, kind: UrlKind) => string | undefined;
-  setUsers: (users: User[]) => void;
-  setChannels: (channels: Channel[]) => void;
-  setUserGroups: (userGroups: UserGroup[]) => void;
   /** Set by `Modal`: collects element values for `onSubmit`. */
   reportState?: ReportState;
 };
@@ -181,9 +178,11 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
   reportState,
   children,
 }) => {
-  const [users, setUsers] = useState<User[]>(data?.users || []);
-  const [channels, setChannels] = useState<Channel[]>(data?.channels || []);
-  const [user_groups, setUserGroups] = useState<UserGroup[]>(data?.user_groups || []);
+  // Read from the prop on every render, like `hooks`: a host that loads users or channels after
+  // the first render sees mentions resolve (a state copy kept the first value forever).
+  const users = data?.users ?? [];
+  const channels = data?.channels ?? [];
+  const user_groups = data?.user_groups ?? [];
   // The `hooks` prop is the current configuration: replacing or removing it takes effect on the
   // next render, so a withdrawn onAction is never called again.
   const hooks = defaultHooks ?? NO_HOOKS;
@@ -198,9 +197,6 @@ export const GlobalProvider: React.FC<GlobalProviderProps> = ({
     user_groups,
     hooks,
     urlTransform,
-    setUsers,
-    setChannels,
-    setUserGroups,
     reportState,
   };
 
