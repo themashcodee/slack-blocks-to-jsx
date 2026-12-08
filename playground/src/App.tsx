@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Message, type Block } from "slack-blocks-to-jsx";
+import { Message, Modal, type Block, type BlockAction } from "slack-blocks-to-jsx";
 import { FIXTURES } from "./fixtures";
 
 // Library-package override. The "Library package" field (and the ?package= query
@@ -190,6 +190,12 @@ export const App = () => {
   };
 
   const { blocks, error: parseError } = useMemo(() => parseBlocks(jsonText), [jsonText]);
+  const view = FIXTURES.find((f) => f.id === fixtureId)?.view;
+
+  // What hooks.onAction reported, newest first; shown under modal previews.
+  const [actions, setActions] = useState<string[]>([]);
+  const logAction = (entry: string) => setActions((prev) => [entry, ...prev].slice(0, 20));
+  const onAction = (action: BlockAction) => logAction(JSON.stringify(action));
 
   // The "Library package" field, and which build (if any) is currently loaded.
   const [pkgInput, setPkgInput] = useState<string>(INITIAL_PACKAGE);
@@ -320,6 +326,20 @@ export const App = () => {
                   <div className="pg-editor-error">{resolved.error}</div>
                 ) : resolved ? (
                   <OverrideMessage url={resolved.url} blocks={blocks} theme={theme} />
+                ) : view ? (
+                  <>
+                    <Modal
+                      view={{ ...view, blocks }}
+                      theme={theme}
+                      logo={PLACEHOLDER_LOGO}
+                      hooks={{ onAction }}
+                      onSubmit={(state) => logAction(`onSubmit ${JSON.stringify(state)}`)}
+                      onClose={() => logAction("onClose")}
+                    />
+                    <pre style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>
+                      {actions.join("\n") || "Interact with the modal to see hooks.onAction payloads."}
+                    </pre>
+                  </>
                 ) : (
                   <Message
                     blocks={blocks}

@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
-import { BlockWrapper } from "./block_wrapper";
-import { getBlockComponent } from "./components";
+import { BlockList, useActiveTheme } from "./block_list";
 import { Header } from "./header";
 import { GlobalProvider, GlobalStore } from "./store";
 import { Block } from "./types";
@@ -62,21 +60,7 @@ export const Message = (props: Props) => {
     theme,
   } = props;
 
-  const [systemPrefersDark, setSystemPrefersDark] = useState(false);
-
-  useEffect(() => {
-    if (theme === undefined) {
-      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-      setSystemPrefersDark(mediaQuery.matches);
-
-      const handler = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
-      mediaQuery.addEventListener("change", handler);
-
-      return () => mediaQuery.removeEventListener("change", handler);
-    }
-  }, [theme]);
-
-  const activeTheme = theme ?? (systemPrefersDark ? "dark" : "light");
+  const activeTheme = useActiveTheme(theme);
 
   if (withoutWrapper) {
     return (
@@ -92,14 +76,7 @@ export const Message = (props: Props) => {
           style={style}
         >
           <div className="flex flex-col w-full">
-            <div className="slack_blocks_to_jsx--blocks">
-              {blocks.map((block, i) => {
-                const element = getBlockComponent(block);
-                if (!element) return null;
-
-                return <BlockWrapper key={i}>{element}</BlockWrapper>;
-              })}
-            </div>
+            <BlockList blocks={blocks} />
           </div>
         </div>
       </GlobalProvider>
@@ -142,14 +119,7 @@ export const Message = (props: Props) => {
           <div className="flex flex-col w-full">
             <Header name={name} time={time} />
 
-            <div className="slack_blocks_to_jsx--blocks">
-              {blocks.map((block, i) => {
-                const element = getBlockComponent(block);
-                if (!element) return null;
-
-                return <BlockWrapper key={i}>{element}</BlockWrapper>;
-              })}
-            </div>
+            <BlockList blocks={blocks} />
           </div>
         </section>
       </div>

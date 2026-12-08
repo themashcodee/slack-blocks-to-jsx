@@ -32,6 +32,7 @@
 | 3   | [§3.3](#33-header-component)                                           | `Header` component                                      |
 | 3   | [§3.4](#34-blockwrapper-component)                                     | `BlockWrapper` component                                |
 | 3   | [§3.5](#35-component-dispatcher)                                       | Component dispatcher                                    |
+| 3   | [§3.6](#36-modal-component)                                            | `Modal` component                                       |
 | 4   | [§4](#chapter-4--blocks-reference)                                     | Blocks reference                                        |
 | 4   | [§4.1](#41-layout--structure-blocks)                                   | Layout & structure blocks (section, divider, header)    |
 | 4   | [§4.2](#42-media-blocks)                                               | Media blocks (image, video, file)                       |
@@ -59,6 +60,7 @@
 | 7   | [§7.2](#72-hooks-prop-custom-renderers)                                | `hooks` prop                                            |
 | 7   | [§7.3](#73-useglobaldata-hook)                                         | `useGlobalData` internal hook                           |
 | 7   | [§7.4](#74-urltransform-prop-url-scheme-allowlist)                     | `urlTransform` prop (URL scheme allowlist)              |
+| 7   | [§7.5](#75-hooksonaction-and-element-state)                            | `hooks.onAction` and element state                      |
 | 8   | [§8](#chapter-8--rendering-pipeline)                                   | Rendering pipeline                                      |
 | 8   | [§8.1](#81-dispatcher-flow)                                            | Dispatcher flow                                         |
 | 8   | [§8.2](#82-markdown-parser)                                            | Markdown parser (Yozora + custom Slack tokenizers)      |
@@ -230,6 +232,8 @@ All classes are prefixed under `#slack_blocks_to_jsx` (see §9.1) so they do not
 
 ```ts
 export * from "./message"; // Message, MessageProps
+export * from "./modal"; // Modal, ModalProps, ModalView (§3.6)
+export type { BlockAction } from "./store"; // hooks.onAction payload (§7.5)
 export * from "./types"; // Block, Element, TextObject, etc.
 export { safeUrl } from "./utils/safe_url"; // default URL filter, for wrapping in a custom urlTransform
 export type { UrlKind, UrlTransform } from "./utils/safe_url";
@@ -268,11 +272,11 @@ Rendered DOM shape:
 ```html
 <div id="slack_blocks_to_jsx" data-theme="light|dark">
   <header name="{name}" time="{time}" />
-  <div class="slack_blocks_to_jsx--blocks">
-    {blocks.map(b => <BlockWrapper>{getBlockComponent(b)}</BlockWrapper>)}
-  </div>
+  <BlockList blocks={blocks} />  <!-- src/block_list.tsx, shared with Modal -->
 </div>
 ```
+
+`BlockList` renders `.slack_blocks_to_jsx--blocks` and keys each `BlockWrapper` by `block_id` (position when absent, see §7.5). `useActiveTheme` (same file) resolves `theme` or the live system preference for both `Message` and `Modal`.
 
 ### 3.3 `Header` component
 
@@ -288,10 +292,35 @@ File: `src/components/index.tsx`.
 
 ```ts
 getBlockComponent(block: Block): ReactElement | null
-getElementComponent(element: Element): ReactElement | null
+getElementComponent(element: Element, block_id?: string, label?: string): ReactElement | null
 ```
 
+`actions`, `context_actions`, `section` (accessory) and `input` pass their `block_id` so elements can report it through `hooks.onAction` (§7.5); `input` also passes its label text, which `plain_text_input` uses as its accessible name.
+
 Switch on `block.type` / `element.type`. Returns `null` for unsupported types, so unknown Slack block additions won't crash — they just render nothing.
+
+### 3.6 `Modal` component
+
+File: `src/modal.tsx`.
+
+```ts
+type ModalView = {
+  title: TextObject<"plain_text">;
+  type?: "modal"; // accepted so a views.open payload passes as is
+  submit?: TextObject<"plain_text">; // primary button, omitted = no submit button
+  submit_disabled?: boolean;
+  close?: TextObject<"plain_text">; // defaults to "Cancel"
+  blocks: Block[];
+};
+type ModalProps = Pick<MessageProps, "theme" | "data" | "hooks" | "urlTransform" | "className" | "style"> & {
+  view: ModalView;
+  logo?: string; // app icon left of the title
+  onSubmit?: (state: ViewState) => void; // Slack's view.state, see §7.5
+  onClose?: () => void; // header X and footer close button
+};
+```
+
+Slack's modal chrome (header with icon, title and X; scrolling body; footer with close + optional primary submit) around the same `BlockList` and `GlobalProvider` that `Message` uses. It renders a plain `role="dialog"` box inside its own `#slack_blocks_to_jsx` root: no portal, no overlay, no focus trap; the host positions it. `className`/`style` land on the box (`max-w-[520px] max-h-[85vh]`, override via `style`). Title and button labels render through `PlainText` (§8.4). Tests: `test/modal_and_actions.test.mjs`.
 
 ---
 
@@ -320,7 +349,7 @@ All block components live in `src/components/blocks/`. 17 block types are suppor
 | Block             | File                  | Key props                                                                             |
 | ----------------- | --------------------- | ------------------------------------------------------------------------------------- |
 | `actions`         | `actions.tsx`         | `elements[]` (≤25) — routes to `getElementComponent` for every supported element type |
-| `input`           | `input.tsx`           | `label`, `element` (any input element), `optional`, `hint`, `dispatch_action_config`  |
+| `input`           | `input.tsx`           | `label` (plain text + emoji, never mrkdwn), `element`, `optional` (appends secondary " (optional)"), `hint`, `dispatch_action` (enter hint only when true and the text input's `trigger_actions_on` is absent or has `on_enter_pressed`) |
 | `context_actions` | `context_actions.tsx` | `elements[]` (feedback/icon buttons for AI-response affordances)                      |
 
 ### 4.4 Content blocks
@@ -418,7 +447,7 @@ All support `max_selected_items` and `confirm`.
 
 | Element            | File                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------ |
-| `plain_text_input` | `plain_text_input.tsx` — `multiline`, `min_length`, `max_length`, `dispatch_action_config` |
+| `plain_text_input` | `plain_text_input.tsx` — `multiline` (textarea, else single-line `<input>`), `min_length`, `max_length`; named by the block label |
 | `email_text_input` | `email_input_element.tsx`                                                                  |
 | `url_text_input`   | `url_input_element.tsx`                                                                    |
 | `number_input`     | `number_input_element.tsx` — `is_decimal_allowed`, `min_value`, `max_value`                |
@@ -536,12 +565,15 @@ type Hooks = {
   emoji?: (d, parse: () => ReactNode) => ReactNode;
   date?: (d) => ReactNode;
   link?: (input) => ReactNode; // the whole <a> replacement
+  onAction?: (action: BlockAction) => void; // not a renderer; see §7.5
 };
 ```
 
 Useful for wiring mentions to internal routing or using Next.js `<Link>` for URLs.
 
 `link` (which also renders `message_mention` elements) and `date` only receive URLs that passed `urlTransform` (§7.4). A rejected link skips the `link` hook and renders as an inert `<a>` with no `href`; a rejected date link reaches the `date` hook as `link: null`.
+
+`GlobalProvider` uses the latest `hooks` prop on every render (it used to freeze the first one in state), so callbacks never go stale.
 
 ### 7.3 `useGlobalData` hook
 
@@ -566,7 +598,47 @@ type UrlKind = "link" | "image" | "frame";
 type UrlTransform = (url: string, kind: UrlKind) => string | undefined;
 ```
 
-`Message` accepts `urlTransform?: UrlTransform` and hands it to `GlobalProvider`, which wraps it to tolerate the `undefined`/`null`/`""` that optional block fields produce, so sinks call `urlTransform` unconditionally. Consumers who legitimately render `slack://` or `app://` wrap `safeUrl` rather than replacing it. The markdown block passes the same function to react-markdown's own `urlTransform` prop so markdown links and images follow the one allowlist. The video iframe writes `src` after the `iframeProps` spread so the spread cannot reintroduce an unfiltered URL. Tests: `test/url_safety.test.mjs`.
+`Message` (and `Modal`) accept `urlTransform?: UrlTransform` and hand it to `GlobalProvider`, which wraps it to tolerate the `undefined`/`null`/`""` that optional block fields produce, so sinks call `urlTransform` unconditionally. Consumers who legitimately render `slack://` or `app://` wrap `safeUrl` rather than replacing it. The markdown block passes the same function to react-markdown's own `urlTransform` prop so markdown links and images follow the one allowlist. The video iframe writes `src` after the `iframeProps` spread so the spread cannot reintroduce an unfiltered URL. Tests: `test/url_safety.test.mjs`.
+
+`button` and `overflow` are the non-attribute sinks: without `hooks.onAction` they call `window.open` only with a URL that passed `urlTransform(url, "link")` (§7.5).
+
+### 7.5 `hooks.onAction` and element state
+
+File: `src/store/useGlobalContext.tsx` (type) and the six elements below.
+
+```ts
+type BlockAction = {
+  type: string; // element type
+  block_id: string | undefined; // parent block's block_id (threaded via getElementComponent, §3.5)
+  action_id: string | undefined;
+  value?: string;
+  selected_option?: OptionObject;
+  selected_options?: OptionObject[];
+  selected_date?: string;
+  selected_time?: string;
+  selected_date_time?: number;
+  url?: string; // after urlTransform(url, "link"); omitted when rejected
+};
+```
+
+| Element               | Fires                              | Payload field                     |
+| --------------------- | ---------------------------------- | --------------------------------- |
+| `button`              | click, or confirm accepted         | `value`, `url` (omitted if unset) |
+| `static_select`       | option chosen (after confirm)      | `selected_option`                 |
+| `radio_buttons`       | option chosen (after confirm)      | `selected_option`                 |
+| `multi_static_select` | option toggled (after confirm)     | `selected_options` (full list)    |
+| `checkboxes`          | box toggled (after confirm)        | `selected_options` (full list)    |
+| `plain_text_input`    | every change                       | `value`                           |
+| `email_text_input`, `url_text_input`, `number_input` | every change | `value`                  |
+| `datepicker` / `timepicker` | every change                 | `selected_date` / `selected_time` |
+| `datetimepicker`      | change with both halves set        | `selected_date_time` (unix s)     |
+| `overflow`            | option picked                      | `selected_option`, `url`          |
+
+Field names follow Slack's `block_actions` payload. Elements keep their own local state; the hook only reports. When `onAction` is set, a url button or overflow option reports `urlTransform(url, "link")` (field omitted when rejected) and never calls `window.open`; without it, `window.open(safe_url, "_blank", "noopener,noreferrer")`. This intercepts buttons and overflow options only, not links. `GlobalProvider` reads `hooks` from the prop on every render (no state copy), so removing `onAction` takes effect at once. Every confirm-bearing element (button, radio, checkbox, static and multi select) goes through `useConfirm` in `confirm_dialog.tsx`: it stores the pending *intent* (a value, never a callback) and hands it on confirm to the current render's `apply`, which re-validates against the current options, selection, `max_selected_items` and hooks and drops what is no longer possible. A pending intent dies when `confirm` is removed or the element's identity key changes: a structural `JSON.stringify([action_id, initial_*])`, or `[action_id, url, value]` for a button. Radio and checkbox labels wrap their inputs (no `id`/`htmlFor`); radio `name` comes from `useInstanceId` (`React.useId`; on React 17 every instance starts `undefined` and is assigned in its own mount effect, with no module-global state, so markup is deterministic even for roots that hydrate later or after a client-only mount; `test/instance_id_react17.test.mjs` simulates React 17 by deleting `useId` from React 18, it is not a real React 17 run). Single-line `plain_text_input` and the select search fields swallow Enter (except IME composition) so it cannot submit a host form; the enter hint is visual only. Accessible names: trimmed block label, else placeholder, else a default.
+
+**Modal state.** Every stateful element above except button and overflow calls `useElementState(block_id, action_id, entry)` (store): an effect publishes its `ElementState` (a Slack `view.state.values` entry; unset = `null`/`[]`) to `GlobalStore.reportState` and deletes it on unmount. Only `Modal` provides `reportState` (a ref-backed map, no re-render); elsewhere it is a no-op. `onSubmit` receives a JSON snapshot `{ values }`. Elements without `block_id` or `action_id` are skipped (Slack would generate ids).
+
+State identity: `BlockList` keys blocks by `block_id` (prefixed `id:` so it cannot collide with a positional key), so element state follows its block when the host inserts or removes blocks above it. Elements that read `initial_option` / `initial_options` / `initial_value` hold their state in `useResettableState` (`src/utils/use_resettable_state.ts`), which resets during render when the initial value changes. `actions` / `context_actions` key elements by `action_id` (`elementKey`, positional fallback). `multi_static_select` drops stored picks whose option vanished or that exceed `max_selected_items` (render-phase reconcile). `static_select` and `multi_static_select` close their popup on an outside mousedown by DOM containment (a ref), not by element ids; closing (and a static pick) clears the search. Both are a disclosure: a named trigger with `aria-expanded` (no `aria-haspopup`), a tabbable search field and the popup (`role="group"`) after the trigger in DOM order. Option, group and selected labels render with `PlainText` (literal text and emoji, never mrkdwn, so no link inside an option). Static options are native `<button>`s (`aria-current` on the chosen one; no listbox, since there is no arrow-key navigation); multi options are native checkboxes (Enter also toggles). Choosing a static option, or Escape inside either popup, moves focus back to the trigger; an outside click does not move focus. Tests: `test/modal_and_actions.test.mjs`.
 
 ---
 
@@ -613,6 +685,7 @@ Folder: `src/utils/emojis/`. `parser.ts` + `list.ts`. Handles `:emoji:` resoluti
 Folder: `src/components/composition_objects/`.
 
 - `text_object.tsx` — renders `TextObject`. For `mrkdwn` runs through the markdown parser above and applies `hooks.link` to any `<a>`.
+- `text_object.tsx` also exports `PlainText` — a `plain_text` object rendered literally with only `:emoji:` shortcodes resolved (via `SlackEmoji`, so `hooks.emoji` applies; skipped when `emoji: false`). Used for input labels and modal title/buttons. Note that `TextObject` itself still runs `plain_text` through the mrkdwn parser.
 - `confirm_dialog.tsx` — modal overlay for `ConfirmDialogObject`; click-outside cancels; supports `primary` (green) / `danger` (red) styles; full dark mode.
 
 ---
@@ -770,6 +843,8 @@ slack blocks to jsx library/
 ├── src/
 │   ├── index.ts                          # Public exports
 │   ├── message.tsx                       # <Message> (entry)
+│   ├── modal.tsx                         # <Modal> (§3.6)
+│   ├── block_list.tsx                    # BlockList + useActiveTheme, shared by Message/Modal
 │   ├── header.tsx                        # App header subcomponent
 │   ├── block_wrapper.tsx                 # Per-block wrapper
 │   ├── style.css                         # Tailwind source
@@ -810,6 +885,7 @@ slack blocks to jsx library/
 │       ├── remark_slack_emoji.ts        # emoji rule for the markdown block (react-markdown/mdast)
 │       ├── safe_url.ts                   # URL scheme allowlist + UrlTransform types (see §7.4)
 │       ├── sanitize_for_slack.ts
+│       ├── use_resettable_state.ts       # state that resets when its initial value changes (§7.5)
 │       ├── emojis/{parser.ts, list.ts}
 │       └── markdown_parser/
 │           ├── parser.tsx   types.ts
@@ -830,6 +906,7 @@ slack blocks to jsx library/
 ├── test/                                 # node --test suite, runs against dist/ (see §10.3)
 │   ├── container.test.mjs  data_visualization.test.mjs  markdown_emoji.test.mjs
 │   ├── rich_text_list.test.mjs  rich_text_section.test.mjs  url_safety.test.mjs
+│   ├── modal_and_actions.test.mjs
 ├── test-blocks/                          # JSON fixtures (see Ch. 12, gitignored)
 ├── playground/                           # Contributor preview app (see Ch. 15, not in npm)
 │   ├── package.json  vite.config.ts  tsconfig.json  tsconfig.node.json
@@ -932,7 +1009,7 @@ Open `playground/src/fixtures.ts` and append a new entry to the `FIXTURES` array
 }
 ```
 
-The sidebar picks it up automatically on next HMR. Keep fixtures small (≤ 10 blocks) — the goal is "open the playground and immediately see how this block renders", not full regression coverage.
+Add `view: { title, submit?, close? }` (plain_text objects) to preview the blocks inside `<Modal>` instead of `<Message>`; the preview then logs every `hooks.onAction` payload, `onSubmit` and `onClose` below the modal (see the `survey-modal` fixture). The sidebar picks it up automatically on next HMR. Keep fixtures small (≤ 10 blocks) — the goal is "open the playground and immediately see how this block renders", not full regression coverage.
 
 ---
 
@@ -950,3 +1027,8 @@ The sidebar picks it up automatically on next HMR. Keep fixtures small (≤ 10 b
 | 2026-10-30 | Claude + Stephen | Added the `layout` and `auth_provider` blocks: §4.6.1, §6.1 `LayoutBlock`, `LayoutRow`, `LayoutItem` and `AuthProviderBlock`, Ch. 13 file tree. `sanitizeBlocksForSlack` recurses into layout items. |
 | 2026-11-03 | Claude + Stephen | Select carets, input placeholders and carousel arrows now centre with `inset-y-0` + flex instead of `top-1/2 -translate-y-1/2`, which a Tailwind v4 host doubled. Date/time picker placeholders hide the native field text while empty. New §9.1 rule, `test/input_centering.test.mjs`. |
 | 2026-11-11 | Claude + Stephen | `container` renders `rich_text_title` (in place of `title` when both are set) and shows a plain `title` verbatim. §4.6 gained a `container` row; `ContainerBlock.title` is now optional. |
+| 2026-12-08 | Claude + Mash | Added `Modal` (§3.6, `src/modal.tsx`) and `hooks.onAction` (§7.5, `BlockAction`). `getElementComponent` takes the parent `block_id` (and input label); blocks are keyed by `block_id` via the new shared `src/block_list.tsx`; elements reset on new `initial_*` values (`use_resettable_state.ts`). Url buttons go through `urlTransform` and never open when `onAction` is set. Input block: plain-text label, `(optional)` marker, enter hint only for `dispatch_action`; `plain_text_input` honours `multiline`. `static_select` shows its choice and selects reliably. Playground `survey-modal` fixture (§15.6). Tests: `test/modal_and_actions.test.mjs`. |
+| 2026-12-08 | Claude + Mash | Review fixes for `Modal`/`onAction` (§7.5): `hooks` prop is authoritative (removing `onAction` restores no-hook behaviour, `setHooks` dropped); instance-scoped radio/checkbox ids and radio names (`src/utils/use_instance_id.ts`); confirm honoured for radio and multi-select (`useConfirm`); action elements keyed by `action_id`; multi-select reconciles vanished options and `max_selected_items`; select keyboard/ARIA; search clears on pick/close; url buttons open with `noopener,noreferrer`; single-line text input swallows Enter. |
+| 2026-12-08 | Claude + Mash | Second review round (§7.5): `useConfirm` stores intents and applies them with the current hooks/options/limit, dropping invalid ones, for every confirm-bearing element; pending confirms die with `confirm` or the element identity. Focus returns to the select trigger after a pick or Escape; selects are disclosures with native option buttons; search Enter swallowed. Radio/checkbox labels wrap inputs without ids; React 17 radio names are hydration-safe (`test/instance_id_react17.test.mjs`). Blank labels fall back to the placeholder for accessible names. IME Enter is not blocked. |
+| 2026-12-08 | Claude + Mash | Third review round (§7.5): React 17 `useInstanceId` fallback has no module-global flag (staggered roots and client-first mounts hydrate cleanly; simulated, not real React 17). Confirm identities are structural JSON keys; a button's includes `value`. Select option/selected labels use `PlainText`. |
+| 2026-12-08 | Claude + Mash | `Modal.onSubmit(state)` gets Slack's `view.state` via `useElementState` / `reportState` (§7.5); `view.submit_disabled`, `view.type`. `onAction` extended to email/url/number inputs, date/time/datetime pickers and overflow. Reported button/overflow `url` now passes `urlTransform` (rejected = omitted); overflow without `onAction` opens with `noopener,noreferrer`. |

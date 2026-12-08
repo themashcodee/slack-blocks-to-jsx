@@ -1,5 +1,5 @@
 import { ActionsBlock } from "../../types";
-import { getElementComponent } from "..";
+import { elementKey, getElementComponent } from "..";
 
 type ActionsProps = {
   data: ActionsBlock;
@@ -15,8 +15,8 @@ export const Actions = (props: ActionsProps) => {
     >
       <div className="flex flex-wrap">
         {elements.map((element, i) => (
-          <div key={i} className="mt-2 mr-2">
-            {getElementComponent(element)}
+          <div key={elementKey(element, i)} className="mt-2 mr-2">
+            {getElementComponent(element, block_id)}
           </div>
         ))}
       </div>

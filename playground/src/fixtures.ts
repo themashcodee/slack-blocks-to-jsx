@@ -7,7 +7,14 @@ export type Fixture = {
   id: string;
   label: string;
   blocks: unknown[];
+  /** Set to preview the blocks inside <Modal> (title/submit/close) instead of <Message>. */
+  view?: { title: PlainText; submit?: PlainText; close?: PlainText };
 };
+
+type PlainText = { type: "plain_text"; text: string; emoji?: boolean };
+
+const plain = (text: string): PlainText => ({ type: "plain_text", text, emoji: true });
+const option = (text: string, value: string) => ({ text: plain(text), value });
 
 function rawText(text: string) {
   return { type: "raw_text", text };
@@ -621,6 +628,71 @@ export const FIXTURES: Fixture[] = [
         is_connected: false,
         description: { type: "plain_text", text: "Create and update issues from Slack" },
         auth_url: "https://example.com/oauth/jira",
+      },
+    ],
+  },
+  {
+    // An employee answering a survey in Slack. Every pick is logged under the preview via
+    // hooks.onAction, which is what a host uses to rebuild the blocks (conditional questions).
+    id: "survey-modal",
+    label: "Survey modal",
+    view: { title: plain("Weekly pulse"), submit: plain("Submit"), close: plain("Cancel") },
+    blocks: [
+      {
+        type: "section",
+        block_id: "intro",
+        text: { type: "mrkdwn", text: "Hi :wave: Your answers are *anonymous*." },
+      },
+      {
+        type: "input",
+        block_id: "q_mood",
+        label: plain("How was your week? :sunny:"),
+        element: {
+          type: "radio_buttons",
+          action_id: "answer",
+          options: [option("Great", "5"), option("Okay", "3"), option("Rough", "1")],
+        },
+      },
+      {
+        type: "input",
+        block_id: "q_blockers",
+        label: plain("What slowed you down?"),
+        optional: true,
+        element: {
+          type: "checkboxes",
+          action_id: "answer",
+          options: [option("Meetings", "meetings"), option("Unclear goals", "goals")],
+        },
+      },
+      {
+        type: "input",
+        block_id: "q_team",
+        label: plain("Which team are you on?"),
+        element: {
+          type: "static_select",
+          action_id: "answer",
+          placeholder: plain("Pick a team"),
+          options: [option("Engineering", "eng"), option("Sales", "sales")],
+        },
+      },
+      {
+        type: "input",
+        block_id: "q_days",
+        label: plain("Best days for 1:1s"),
+        optional: true,
+        element: {
+          type: "multi_static_select",
+          action_id: "answer",
+          placeholder: plain("Pick days"),
+          options: [option("Monday", "mon"), option("Wednesday", "wed"), option("Friday", "fri")],
+        },
+      },
+      {
+        type: "input",
+        block_id: "q_comment",
+        label: plain("Anything else?"),
+        optional: true,
+        element: { type: "plain_text_input", action_id: "answer", multiline: true },
       },
     ],
   },

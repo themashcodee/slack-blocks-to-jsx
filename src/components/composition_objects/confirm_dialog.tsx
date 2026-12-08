@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ConfirmDialogObject } from "../../types";
 import { TextObject } from "./text_object";
 import { merge_classes } from "../../utils";
@@ -58,3 +59,36 @@ export const ConfirmDialog = (props: ConfirmDialogProps) => {
     </div>
   );
 };
+
+/**
+ * Holds a choice until the user confirms it. `ask(intent)` applies it at once without `confirm`,
+ * otherwise shows the dialog. Only the intent is stored, never a callback: on confirm it goes to
+ * the `apply` of the current render, so it sees the current hooks, options and selection (and
+ * `apply` drops it if they no longer allow it). A pending choice dies when `confirm` is removed or
+ * `identity` (the element's definition, as a structural key such as `JSON.stringify([...])`)
+ * changes, so it can never be revived later.
+ * Render `dialog` next to the element.
+ */
+export function useConfirm<T>(
+  confirm: ConfirmDialogObject | undefined,
+  apply: (intent: T) => void,
+  identity = "",
+) {
+  const [pending, setPending] = useState<{ intent: T; identity: string } | null>(null);
+  const ask = (intent: T) => (confirm ? setPending({ intent, identity }) : apply(intent));
+
+  const dialog =
+    pending && confirm && pending.identity === identity ? (
+      <ConfirmDialog
+        data={confirm}
+        onConfirm={() => {
+          setPending(null);
+          apply(pending.intent);
+        }}
+        onCancel={() => setPending(null)}
+      />
+    ) : null;
+  if (pending && !dialog) setPending(null);
+
+  return [ask, dialog] as const;
+}

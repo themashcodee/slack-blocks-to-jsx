@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import type { OverflowMenuElement as OverflowMenuElementType } from "../../types";
+import { useGlobalData } from "../../store";
 import { TextObject } from "../composition_objects";
 
 type OverflowMenuElementProps = {
+  block_id?: string;
   data: OverflowMenuElementType;
 };
 
 export const OverflowMenuElement = (props: OverflowMenuElementProps) => {
   const { action_id, options } = props.data;
   const [visible, setVisible] = useState(false);
+  const { hooks, urlTransform } = useGlobalData();
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -63,8 +66,18 @@ export const OverflowMenuElement = (props: OverflowMenuElementProps) => {
                 tabIndex={0}
                 onClick={() => {
                   setVisible(false);
-                  if (option.url) {
-                    window.open(option.url, "_blank");
+                  // Same rule as a url button: with onAction the host owns navigation.
+                  const safe_url = urlTransform(option.url, "link");
+                  if (hooks.onAction) {
+                    hooks.onAction({
+                      type: "overflow",
+                      block_id: props.block_id,
+                      action_id,
+                      selected_option: option,
+                      ...(safe_url ? { url: safe_url } : {}),
+                    });
+                  } else if (safe_url) {
+                    window.open(safe_url, "_blank", "noopener,noreferrer");
                   }
                 }}
               >

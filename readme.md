@@ -19,6 +19,8 @@ A React library that renders Slack Block Kit components as JSX with pixel-perfec
 - [Rich Text Support](#rich-text-support)
 - [Dark Mode](#dark-mode)
 - [Hooks API](#hooks-api)
+- [Handling Interactions](#handling-interactions)
+- [Modal](#modal)
 - [Data Props](#automatic-mention-replacement)
 - [URL Safety](#url-safety)
 - [TypeScript](#typescript-support)
@@ -272,6 +274,7 @@ Hooks allow you to customize how specific elements are rendered.
 | `emoji`      | `data, defaultParser`                          | Custom emoji rendering               |
 | `date`       | `{ timestamp, format, link, fallback }`        | Custom date rendering                |
 | `link`       | `{ href, children, className, target?, rel? }` | Custom link/anchor rendering         |
+| `onAction`   | `BlockAction`                                  | Called when the user interacts — see [Handling Interactions](#handling-interactions) |
 
 ### Examples
 
@@ -362,6 +365,90 @@ Hooks allow you to customize how specific elements are rendered.
 
 The hook is only called with a URL that passed [`urlTransform`](#url-safety). A rejected URL (a `javascript:` link, say) skips the hook and renders as an inert `<a>` with no `href`.
 
+## Handling Interactions
+
+`hooks.onAction` tells you what the user clicked, picked or typed, using the field names of Slack's `block_actions` payload. Elements keep their own state as before; the hook just reports it, so you can rebuild the blocks (for example, show a follow-up question once an answer is picked).
+
+```ts
+type BlockAction = {
+  type: string; // the element type, e.g. "radio_buttons"
+  block_id: string | undefined; // the parent block's block_id
+  action_id: string | undefined;
+  value?: string; // button value, or the text/email/url/number input text
+  selected_option?: OptionObject; // static_select, radio_buttons, overflow
+  selected_options?: OptionObject[]; // multi_static_select, checkboxes (full selection)
+  selected_date?: string; // datepicker, "YYYY-MM-DD"
+  selected_time?: string; // timepicker, "HH:mm"
+  selected_date_time?: number; // datetimepicker, unix seconds
+  url?: string; // button / overflow option url, after urlTransform
+};
+```
+
+| Element                                              | Fires on                                | Reports                           |
+| ---------------------------------------------------- | --------------------------------------- | --------------------------------- |
+| `button`                                             | click (after confirm)                   | `value`, `url`                    |
+| `static_select`                                      | option picked (after confirm)           | `selected_option`                 |
+| `radio_buttons`                                      | option picked (after confirm)           | `selected_option`                 |
+| `multi_static_select`                                | option toggled (after confirm)          | `selected_options` (after change) |
+| `checkboxes`                                         | box toggled (after confirm)             | `selected_options` (after change) |
+| `plain_text_input`                                   | every change                            | `value`                           |
+| `email_text_input`, `url_text_input`, `number_input` | every change                            | `value`                           |
+| `datepicker` / `timepicker`                          | every change                            | `selected_date` / `selected_time` |
+| `datetimepicker`                                     | change, once date and time are both set | `selected_date_time`              |
+| `overflow`                                           | option picked                           | `selected_option`, `url`          |
+
+An element with a `confirm` object changes nothing and reports nothing until the user confirms; cancelling keeps the previous selection. `hooks` is read on every render: replace or remove `onAction` and the next interaction uses the new value (or none), including a confirm dialog that is already open. If you rebuild the blocks while a dialog is open, the choice is applied against the new definition: it is dropped without a report when its option is gone or a lowered `max_selected_items` no longer allows it, and the dialog closes when you remove `confirm` or change the element's `initial_*` value (or a button's `url` or `value`).
+
+`plain_text_input` has no Enter action. The "Please 'enter' to submit" line under an input with `dispatch_action` is Slack's visual hint only; Enter in a single-line input (or a select's search field) does nothing (it never submits a surrounding `<form>`; an IME's composition Enter is left alone), and `onAction` still reports every change.
+
+Text inputs and selects are named by their input block's label, or by their placeholder when the label is blank (Slack surveys often use `" "` as the label).
+
+```tsx
+const [answers, setAnswers] = useState<Record<string, BlockAction>>({});
+
+<Message
+  blocks={buildBlocks(answers)}
+  hooks={{ onAction: (a) => a.block_id && setAnswers((prev) => ({ ...prev, [a.block_id!]: a })) }}
+/>;
+```
+
+**Navigation.** With `onAction` set, a button or overflow option with a `url` reports it and never opens it (also after a confirm dialog). The reported `url` is the [`urlTransform`](#url-safety) result for a `link`, and is omitted when that rejects it, so a `javascript:` URL never reaches your handler. Without `onAction`, the URL opens in a new tab, with no `window.opener` back to your page, only if it passes that same check.
+
+This only intercepts buttons and overflow options. It is not an inert or sandboxed preview mode: rich text and mrkdwn links, images, video embeds and the rest still render their (filtered) URLs, and clicking a link still navigates.
+
+**Block identity.** Blocks are keyed by `block_id` (position when absent), so give rebuilt blocks stable `block_id`s and an element's state follows its block when blocks are inserted or removed above it. Changing an element's `initial_option` / `initial_options` / `initial_value` resets its state to the new value. Inside `actions` and `context_actions` blocks, elements are keyed by `action_id` the same way. A `multi_static_select` drops picks whose option disappears or that exceed a lowered `max_selected_items`.
+
+## Modal
+
+`Modal` renders `view.blocks` inside Slack's modal chrome: app icon and title with an X, a scrolling body, and a footer with a close button plus a primary submit button when `view.submit` is set. It is a plain box inside the same themed `#slack_blocks_to_jsx` root, not a portal or overlay; position it yourself.
+
+```tsx
+import { Modal } from "slack-blocks-to-jsx";
+
+<Modal
+  view={{
+    title: { type: "plain_text", text: "Weekly pulse" },
+    submit: { type: "plain_text", text: "Submit" },
+    close: { type: "plain_text", text: "Cancel" }, // default "Cancel"
+    blocks,
+  }}
+  logo="/app-icon.png"
+  hooks={{ onAction }}
+  onSubmit={(state) => save(state.values)} // Slack's view.state
+  onClose={() => {}} // header X and the close button
+/>;
+```
+
+| Prop                                                     | Type                                    | Description                                         |
+| -------------------------------------------------------- | --------------------------------------- | --------------------------------------------------- |
+| `view`                                                   | `{ title, submit?, close?, blocks }`    | Slack view; `title`/`submit`/`close` are plain_text |
+| `logo`                                                   | `string`                                | App icon left of the title                          |
+| `onSubmit`                                               | `(state: ViewState) => void`            | Submit button; gets Slack's `view.state`            |
+| `onClose`                                                | `() => void`                            | X and close button                                  |
+| `theme`, `data`, `hooks`, `urlTransform`, `className`, `style` | same as [`Message`](#message-component-props) | `className`/`style` apply to the modal box   |
+
+**Submitting.** `onSubmit` gets `{ values }` shaped like Slack's `view_submission` `view.state.values`: `values[block_id][action_id]` holds each element's current value, untouched initial values included, unset ones as `null` (or `[]` for multi-selects), e.g. `{ type: "static_select", selected_option: { ... } }`. It covers selects, radios, checkboxes, and text, number, date and time inputs. Slack generates missing ids; this library cannot, so give elements a `block_id` (on the block) and an `action_id` to have them included. `view.submit_disabled` disables the submit button. Required fields are not validated: check `values` yourself.
+
 ## Automatic Mention Replacement
 
 Pass user, channel, and usergroup data to automatically resolve mentions:
@@ -439,6 +526,11 @@ The library exports all types for full type safety:
 import type {
   // Main types
   Block,
+  BlockAction, // hooks.onAction payload
+  ViewState, // Modal onSubmit argument: { values: { [block_id]: { [action_id]: ElementState } } }
+  ElementState,
+  ModalProps,
+  ModalView,
 
   // Block types
   SectionBlock,
@@ -732,11 +824,11 @@ Yes, the library uses Tailwind internally. You can extend or override styles usi
 
 ### What React versions are supported?
 
-React 17, 18, and 19 are all supported.
+React 17, 18, and 19 are all supported. On React 17 (no `useId`), radio buttons get their native group name right after they mount rather than in the server markup, so server-rendered and hydrated markup match, also when several roots hydrate at different times. The test suite covers this path by removing `useId` from React 18 (a simulation), not by running React 17 itself.
 
 ### How do I handle interactive elements like buttons?
 
-Interactive elements (buttons, selects, checkboxes, etc.) render visually with built-in UI interactions like dropdowns, selection, and confirm dialogs. For custom business logic, use the component's structure to add your own event handling or wrap the Message component.
+Interactive elements (buttons, selects, checkboxes, etc.) render visually with built-in UI interactions like dropdowns, selection, and confirm dialogs. To react to them, pass `hooks.onAction` — see [Handling Interactions](#handling-interactions).
 
 ### How does the Markdown block differ from Rich Text?
 

@@ -10,7 +10,7 @@ type SectionProps = {
 export const Section = (props: SectionProps) => {
   const { accessory, fields, text, block_id, expand } = props.data;
 
-  const element = accessory ? getElementComponent(accessory) : null;
+  const element = accessory ? getElementComponent(accessory, block_id) : null;
   const is_stacked = accessory ? is_accessory_stacked(accessory) : false;
 
   return (
