@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.3](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.2...v1.6.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* give each markdown block its own footnote heading id ([592a8b5](https://github.com/themashcodee/slack-blocks-to-jsx/commit/592a8b58860029de37f69af2ca4cbfe431e6d413))
+
 ## [1.6.2](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.1...v1.6.2) (2026-12-08)
 
 
