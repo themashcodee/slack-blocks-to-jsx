@@ -26,6 +26,8 @@ const MarkdownEmoji = ({ node }: { node?: { properties?: { name?: unknown } } })
 // so the custom `slack-emoji` element is registered through a cast.
 const emojiComponents = { [SLACK_EMOJI_TAG]: MarkdownEmoji } as Components;
 
+const FOOTNOTE_LABEL = "footnote-label";
+
 export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
   const { text, block_id } = props.data;
   const { urlTransform } = useGlobalData();
@@ -37,6 +39,10 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
   const instance = useInstanceId();
   const render_id = useRenderId().replace(/[^\w-]/g, "");
   const prefix = `${instance ?? "user-content"}-${render_id ? `${render_id}-` : ""}${block_id ? `${block_id.length}-${block_id}-` : ""}`;
+
+  // GFM gives every footnote section heading the same id ("footnote-label", not covered by
+  // clobberPrefix) and points each footnote ref's aria-describedby at it, so both get the prefix.
+  const label_id = (id: unknown) => (id === FOOTNOTE_LABEL ? `${prefix}${FOOTNOTE_LABEL}` : id);
 
   // TO MAKE SURE THE EMOJIS RENDER CORRECTLY AFTER \N
   const transformedText = text.replace(/\n/g, " \n ");
@@ -63,7 +69,7 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
           // GFM's footnote section heading is screen-reader only, and footnote refs point at its id
           h2: ({ children, id, className }) => (
             <h2
-              id={id}
+              id={label_id(id) as string | undefined}
               className={
                 className === "sr-only"
                   ? "sr-only"
@@ -119,6 +125,7 @@ export const MarkdownBlockComponent = (props: MarkdownBlockProps) => {
           a: ({ node: _node, href, children, className: _className, ...generated }) => (
             <a
               {...generated}
+              aria-describedby={label_id(generated["aria-describedby"]) as string | undefined}
               href={href}
               {...(href?.startsWith("#") ? {} : { target: "_blank", rel: "noreferrer noopener" })}
               className="text-blue-primary dark:text-dark-link hover:underline underline-offset-4"

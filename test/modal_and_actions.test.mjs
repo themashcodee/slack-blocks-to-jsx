@@ -2367,6 +2367,29 @@ test("markdown footnote links reach their targets in the page, separately per pr
   assert.notEqual(ids[0], ids[1], "footnote ids are unique per preview");
 });
 
+test("each footnote ref describes itself with its own block's footnote heading", async () => {
+  const md = (id) => ({ type: "markdown", block_id: id, text: `Note[^1].\n\n[^1]: In ${id}.` });
+  const views = [
+    await mount(Message, messageProps([md("one"), md("two")])),
+    await mount(Message, messageProps([md("one")])),
+  ];
+  const headings = [...document.querySelectorAll("h2.sr-only")];
+  assert.equal(headings.length, 3);
+  assert.equal(new Set(headings.map((h) => h.id)).size, 3, "footnote heading ids are unique on the page");
+  for (const { container } of views) {
+    for (const block of container.querySelectorAll(".slack_blocks_to_jsx__markdown_block")) {
+      const ref = block.querySelector("a[data-footnote-ref]");
+      const heading = block.querySelector("h2.sr-only");
+      assert.equal(ref.getAttribute("aria-describedby"), heading.id, "the ref points at its own block's heading");
+    }
+  }
+  const html = ReactDOMServer.renderToStaticMarkup(React.createElement(Message, messageProps([md("one"), md("two")])));
+  const ids = [...html.matchAll(/<h2 id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[0], ids[1], "server output too");
+  for (const id of ids) assert.match(html, new RegExp(`aria-describedby="${id}"`));
+});
+
 test("server-rendered markdown blocks keep their footnotes apart", () => {
   const md = (id) => ({ type: "markdown", block_id: id, text: `Note[^1].\n\n[^1]: In ${id}.` });
   const html = ReactDOMServer.renderToStaticMarkup(React.createElement(Message, messageProps([md("one"), md("two")])));
