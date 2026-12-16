@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.3...v1.7.0) (2026-12-16)
+
+
+### Features
+
+* render tag rich text elements and show text for unknown ones ([cd8176b](https://github.com/themashcodee/slack-blocks-to-jsx/commit/cd8176b17bcc481a71285f0637516837c8707497))
+* render tag rich text elements and show text for unknown ones ([91fd251](https://github.com/themashcodee/slack-blocks-to-jsx/commit/91fd251ea3cc2564ac0cf3eb3ed0814a9765bd2a))
+
 ## [1.6.3](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.2...v1.6.3) (2026-12-09)
 
 
