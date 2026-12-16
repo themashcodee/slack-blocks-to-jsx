@@ -390,16 +390,20 @@ Folder: `src/components/blocks/rich_text/`. The most involved block by far.
 
 Dispatcher: `rich_text.tsx` switches on each entry of `elements: RichTextBlockElement[]` and delegates to:
 
-- `rich_text_section.tsx` — text elements (text, link, message_mention, emoji, user, usergroup, channel, broadcast, color, preformatted)
+- `rich_text_section.tsx` — text elements (text, link, message_mention, emoji, user, usergroup, channel, broadcast, color, tag, date), plus the fallback below
 - `rich_text_list_wrapper.tsx` — ordered/unordered lists, nesting
 - `rich_text_section_color.tsx` — colored background text
 - `rich_text_section_emoji.tsx` — emoji + skin tone
 - `rich_text_section_link.tsx`
 - `rich_text_section_user.tsx`, `..._usergroup.tsx`, `..._channel.tsx`, `..._broadcast.tsx`
+- `rich_text_section_tag.tsx` — `tag` as a colored pill; nine colors, neutral when `color` is missing or unknown
+- `rich_text_section_fallback.tsx` — plain text for anything without its own renderer
 
 Each text sub-element supports a `style: { code?, bold?, italic?, strike? }` map. Broadcasts are `@channel`, `@here`, `@everyone`.
 
 A `message_mention` (what Slack sends when someone pastes a message's permalink) renders through `rich_text_section_link.tsx` as a bare link to its `url`, so it gets the same `urlTransform` check, `link` hook and styling as a `link`. Slack's "Private message" tag for viewers who can't open the source isn't shown: the library has no access data.
+
+Elements without their own renderer never vanish silently. `rich_text_section_fallback.tsx` shows plain text for them, so a sentence doesn't end up with a gap: `citation` shows its `text`, `file` its `text` or "File", `list_record` its `text` or "List item", and `salesforce_data_field` its label, then its API name, then "Salesforce field" (Slack resolves the value itself, so it's never in the payload). Any other type with a string `text`, including types Slack adds later, shows that text; one without renders nothing. `data_table`'s plain-text helper uses the same fallback text for sorting and headers.
 
 ---
 

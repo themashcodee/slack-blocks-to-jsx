@@ -5,7 +5,12 @@ import { RichTextSectionBroadcast } from "./rich_text_section_broadcast";
 import { RichTextSectionChannel } from "./rich_text_section_channel";
 import { RichTextSectionColor } from "./rich_text_section_color";
 import { RichTextSectionEmoji } from "./rich_text_section_emoji";
+import {
+  RichTextSectionFallback,
+  UnknownRichTextSectionElement,
+} from "./rich_text_section_fallback";
 import { RichTextSectionLink } from "./rich_text_section_link";
+import { RichTextSectionTag } from "./rich_text_section_tag";
 import { RichTextSectionUser } from "./rich_text_section_user";
 import { RichTextSectionUserGroup } from "./rich_text_section_user_group";
 
@@ -23,6 +28,7 @@ export const RichTextSectionElement = (props: RichTextSectionElementProps) => {
   if (element.type === "emoji") return <RichTextSectionEmoji {...element} />;
   if (element.type === "usergroup") return <RichTextSectionUserGroup {...element} />;
   if (element.type === "link") return <RichTextSectionLink {...element} />;
+  if (element.type === "tag") return <RichTextSectionTag {...element} />;
   // Rendered as a bare link to the permalink; Slack's "Private message" tag for viewers who
   // can't open the source needs access data this library doesn't have.
   if (element.type === "message_mention")
@@ -76,5 +82,7 @@ export const RichTextSectionElement = (props: RichTextSectionElementProps) => {
     );
   }
 
-  return null;
+  // citation, file, list_record, salesforce_data_field, and any type Slack adds later: show
+  // their text rather than dropping them.
+  return <RichTextSectionFallback element={element as unknown as UnknownRichTextSectionElement} />;
 };
