@@ -59,7 +59,12 @@ export type RichTextSectionElement =
   | RichTextSectionUsergroup
   | RichTextSectionBroadcast
   | RichTextSectionDate
-  | RichTextSectionColor;
+  | RichTextSectionColor
+  | RichTextSectionTag
+  | RichTextSectionCitation
+  | RichTextSectionFile
+  | RichTextSectionListRecord
+  | RichTextSectionSalesforceDataField;
 
 export type RichTextSectionDate = {
   type: "date";
@@ -155,5 +160,91 @@ export type RichTextSectionElementStyleCode = {
 export type RichTextSectionColor = {
   type: "color";
   value: string;
+  style?: RichTextSectionElementStyle;
+};
+
+export type RichTextSectionTagColor =
+  | "gray"
+  | "brown"
+  | "purple"
+  | "indigo"
+  | "blue"
+  | "green"
+  | "yellow"
+  | "orange"
+  | "red";
+
+/**
+ * A colored label pill.
+ * https://docs.slack.dev/reference/block-kit/block-elements/tag-element
+ */
+export type RichTextSectionTag = {
+  type: "tag";
+  text: string;
+  /** Omitted: a neutral pill. */
+  color?: RichTextSectionTagColor;
+  style?: RichTextSectionElementStyle;
+};
+
+export type RichTextSectionCitationDetails =
+  | { citation_type: "file"; file_id?: string; descriptor?: string }
+  | { citation_type: "external"; app_name?: string; app_icon_url?: string }
+  | { citation_type: "web"; display_name?: string; title?: string; snippet?: string }
+  | { citation_type: "message"; channel?: string; message_ts?: string }
+  | { citation_type: "memory"; memory_id?: string };
+
+/**
+ * A numbered marker linking to a source. Rendered as its `text` for now.
+ * https://docs.slack.dev/reference/block-kit/block-elements/citation-element
+ */
+export type RichTextSectionCitation = {
+  type: "citation";
+  url: string;
+  text: string;
+  index?: number;
+  details: RichTextSectionCitationDetails;
+  from_llm?: boolean;
+  is_slack_url?: boolean;
+  style?: RichTextSectionElementStyle;
+};
+
+/**
+ * A link to a Slack file. Rendered as its `text` (or "File") for now.
+ * https://docs.slack.dev/reference/block-kit/block-elements/file-element
+ */
+export type RichTextSectionFile = {
+  type: "file";
+  file_id: string;
+  text?: string;
+  url?: string;
+  is_skill_invocation?: boolean;
+  style?: RichTextSectionElementStyle;
+};
+
+/**
+ * A link to a Slack List record. Rendered as its `text` (or "List item") for now.
+ * https://docs.slack.dev/reference/block-kit/block-elements/list-record-element
+ */
+export type RichTextSectionListRecord = {
+  type: "list_record";
+  file_id: string;
+  record_id?: string;
+  view_id?: string;
+  text?: string;
+  url?: string;
+  style?: RichTextSectionElementStyle;
+};
+
+/**
+ * A field from a Salesforce record. Slack resolves the value itself, so the payload has only
+ * the field's label and API name. Rendered as the label for now.
+ * https://docs.slack.dev/reference/block-kit/block-elements/salesforce-data-field-element
+ */
+export type RichTextSectionSalesforceDataField = {
+  type: "salesforce_data_field";
+  salesforce_record_id: string;
+  salesforce_field_label?: string;
+  salesforce_field_api_name?: string;
+  salesforce_include_field_label?: boolean;
   style?: RichTextSectionElementStyle;
 };

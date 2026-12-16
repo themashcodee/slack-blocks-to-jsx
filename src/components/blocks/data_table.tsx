@@ -7,6 +7,10 @@ import {
 } from "../../types";
 import { merge_classes } from "../../utils";
 import { ButtonElement } from "../elements/button_element";
+import {
+  getRichTextSectionFallbackText,
+  UnknownRichTextSectionElement,
+} from "./rich_text/rich_text_section_fallback";
 import { formatNumber, TableCellContent } from "./table";
 
 type DataTableProps = {
@@ -58,8 +62,12 @@ const sectionElementText = (element: RichTextSectionElement): string => {
       return String(element.timestamp);
     case "color":
       return element.value;
+    case "tag":
+      return element.text;
     default:
-      return "";
+      return (
+        getRichTextSectionFallbackText(element as unknown as UnknownRichTextSectionElement) ?? ""
+      );
   }
 };
 
