@@ -16,6 +16,7 @@ export * from "./input";
 export * from "./layout";
 export * from "./markdown_block";
 export * from "./plan";
+export * from "./question";
 export * from "./rich_text";
 export * from "./section";
 export * from "./table";

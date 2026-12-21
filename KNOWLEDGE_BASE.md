@@ -38,7 +38,7 @@
 | 4   | [§4.2](#42-media-blocks)                                               | Media blocks (image, video, file)                       |
 | 4   | [§4.3](#43-interactive-blocks)                                         | Interactive blocks (actions, input, context_actions)    |
 | 4   | [§4.4](#44-content-blocks)                                             | Content blocks (context, table, data_table, markdown)   |
-| 4   | [§4.5](#45-ai-workflow-blocks)                                         | AI/workflow blocks (plan, task_card)                    |
+| 4   | [§4.5](#45-ai-workflow-blocks)                                         | AI/workflow blocks (plan, task_card, question)                    |
 | 4   | [§4.6](#46-status--rich-container-blocks-added-v110--slack-2026-04-16) | Status & rich-container blocks (alert, card, carousel)  |
 | 4   | [§4.7](#47-rich-text-block)                                            | Rich text block (deep dive)                             |
 | 5   | [§5](#chapter-5--elements-reference)                                   | Elements reference                                      |
@@ -367,6 +367,7 @@ All block components live in `src/components/blocks/`. 17 block types are suppor
 | ----------- | --------------- | ------------------------------------------------------------------------------------------------------------ |
 | `plan`      | `plan.tsx`      | `title: string`, `tasks: TaskCardBlock[]` — sequential progress UI                                           |
 | `task_card` | `task_card.tsx` | `task_id`, `title`, `status: pending \| in_progress \| complete \| error`, `details?`, `output?`, `sources?` |
+| `question`  | `question.tsx`  | `questions: Question[]` (1-10), `submitted?`, `answers?`, `answered_by?`. Open: every question stacked, with radios or checkboxes (`multi_select`), an added Other option with a text field, a `<pre>` for the `preview` of a chosen option, and a Submit `ButtonElement` that reports Slack's payload through `hooks.onAction` (`action_id: ask_user_question_submit`, `value`: JSON of question text to answer, `""` when skipped). `submitted`: read-only answers and "Answered by". `fallback` is ignored. |
 
 ### 4.6 Status & rich-container blocks (added v1.1.0 — Slack 2026-04-16)
 
@@ -491,7 +492,7 @@ Types live in `src/types/` and are re-exported from `index.ts`.
 
 ### 6.1 `types/layout.ts`
 
-Defines the `Block` union: `ActionsBlock | AlertBlock | CardBlock | CarouselBlock | ContextBlock | ContextActionsBlock | DataTableBlock | DividerBlock | FileBlock | HeaderBlock | ImageBlock | InputBlock | LayoutBlock | AuthProviderBlock | MarkdownBlock | PlanBlock | SectionBlock | TableBlock | TaskCardBlock | VideoBlock | RichTextBlock`. Each interface documents props with JSDoc pointing to Slack's official API docs.
+Defines the `Block` union: `ActionsBlock | AlertBlock | CardBlock | CarouselBlock | ContextBlock | ContextActionsBlock | DataTableBlock | DividerBlock | FileBlock | HeaderBlock | ImageBlock | InputBlock | LayoutBlock | AuthProviderBlock | MarkdownBlock | PlanBlock | QuestionBlock | SectionBlock | TableBlock | TaskCardBlock | VideoBlock | RichTextBlock`. Each interface documents props with JSDoc pointing to Slack's official API docs.
 
 Added in v1.1.0 to cover Slack's 2026-04-16 block launch:
 
@@ -513,6 +514,12 @@ Layout and auth provider (Slack `layout` and `auth_provider` blocks):
 - `LayoutBlock = { type: "layout"; label: string; rows: LayoutRow[]; is_label_visible?; grid_lines?: "none" | "rows" | "outer"; fallback?: Block[]; block_id? }`
 - `LayoutRow = { items: LayoutItem[] }`, `LayoutItem = { block: Block; width?: "narrow" | "standard" | "wide"; horizontal_alignment?: "start" | "center" | "end" }`
 - `AuthProviderBlock = { type: "auth_provider"; value; name: TextObject<"plain_text">; is_connected: boolean; description?; icon_url?; auth_url?; disconnect_url?; connected_identity?; connected_context?; accessory?: OverflowMenuElement; fallback?: Block[]; block_id? }`
+
+Question (Slack `question` block):
+
+- `QuestionBlock = { type: "question"; questions: Question[]; submitted?; answers?: QuestionAnswer[]; answered_by?; fallback?: Block[]; block_id? }`
+- `Question = { question; header; options: QuestionOption[]; multi_select? }`, `QuestionOption = { label; description?; preview? }`
+- `QuestionAnswer = { question; answer; header?; selected_options?: string[]; other_text? }`
 
 ### 6.2 `types/elements.ts`
 
@@ -861,6 +868,7 @@ slack blocks to jsx library/
 │   │   │   ├── data_table.tsx
 │   │   │   ├── layout.tsx   auth_provider.tsx
 │   │   │   ├── plan.tsx     task_card.tsx  context_actions.tsx
+│   │   │   ├── question.tsx
 │   │   │   ├── alert.tsx    card.tsx     carousel.tsx     (new in v1.1.0)
 │   │   │   └── rich_text/
 │   │   │       ├── rich_text.tsx
@@ -1038,3 +1046,4 @@ Add `view: { title, submit?, close? }` (plain_text objects) to preview the block
 | 2026-12-08 | Claude + Mash | `Modal.onSubmit(state)` gets Slack's `view.state` via `useElementState` / `reportState` (§7.5); `view.submit_disabled`, `view.type`. `onAction` extended to email/url/number inputs, date/time/datetime pickers and overflow. Reported button/overflow `url` now passes `urlTransform` (rejected = omitted); overflow without `onAction` opens with `noopener,noreferrer`. |
 | 2026-12-08 | Claude + Mash | 1.6.1 (§7.5): Modal state maps are null-prototype; overflow payloads carry only known option fields with the filtered url. Input/section elements keyed by `action_id`; `useResettableState` returns the new initial value in the reset render; `useElementState` returns `publish` (called before `onAction`); confirm honoured for overflow and date/time/datetime pickers; overflow uses containment + native buttons; datetime keeps the exact initial timestamp until edited; email/url/number/date/time reset on new initial values; `preventEnterSubmit` (utils) on every single-line input; `ConfirmDialog` is a labelled `alertdialog` that moves, traps (all tabbables) and restores focus, Escape/backdrop cancel. Button and confirm captions render with `PlainText`. Element state registers in a layout effect (useEffect on the server). card, data_table and auth_provider pass `block_id`. Message and Modal logos go through `urlTransform(logo, "image")`. Email/url/number/date/time/datetime inputs are named by the input block label, radio/checkbox fieldsets too. auth_provider icons go through `urlTransform(icon_url, "image")` (initial fallback). Static select closes and refocuses its trigger before a confirm opens. `plain_text_input` honours `focus_on_load`; selects focus their search field and checkboxes their first box on load. Checkboxes, radios and static selects prune options the host removed (they never come back selected). Datetime times in a DST gap have no timestamp. `ConfirmDialog` pulls focus back (document `focusin`) for its lifetime. Overflow payload text objects keep only declared fields. Shadow-DOM safe: outside-click checks use `isEventInside` (composedPath) and the dialog reads focus from its own root (`activeElementOf`), both in `src/utils/dom.ts`; the dialog's focusin guard also listens on its shadow root. `PlainText` decodes Slack's `&lt;`/`&gt;`/`&amp;` once (`decodeSlackText`, utils), and so do select search filters and every accessible name built from label, placeholder, group or modal title text. The dialog focuses its own cancel button (ref), has a client-side id from its first render (it never renders on the server), and its Tab cycle skips `tabIndex=-1`, disabled and hidden elements; Escape is `preventDefault`ed so a host `<dialog>` stays open. Outside-click and focus listeners attach to the element's `ownerDocument` (iframe previews). Date/time pickers fall back to their placeholder as accessible name. An open overflow/select popup consumes Escape (preventDefault + stopPropagation); a closed one leaves it to the host; Tab out of an open popup closes it. Checkbox/radio groups fall back to "Choose options"/"Choose an option" as group name. `withoutWrapper` never runs urlTransform on the (unrendered) logo. |
 | 2026-12-09 | Claude + Mash | 1.6.2: confirm dialogs keep a per-document stack (WeakMap by `ownerDocument`): only the newest holds focus, closing hands focus to its opener or the dialog below; each overlay gets `z-index: 50 + n` so paint order matches focus order (ceiling: dialogs in different stacking contexts); the panel-sized CSS rule on `.slack_blocks_to_jsx__confirm_dialog` (which shrank the overlay to 400px) is gone. Video `iframeProps` is an allowlist (`SAFE_FRAME_PROPS` in video.tsx: presentation attributes, aria-/data-, function-valued `on*` handlers); `src`, `srcDoc` (any case), `dangerouslySetInnerHTML`, `ref` and anything else from block JSON are dropped. users_select uses containment (`isEventInside`, ownerDocument) instead of the shared fixed ids. Select/radio/checkbox payloads go through `knownOption` (utils: text, value, description; no url, no extras). `useInstanceId` no longer uses `React.useId` (repeats across independently hydrated roots): always a page-unique id after mount. Header time: server and first client render show UTC (blank when `time` is omitted, since the server clock differs), then the viewer's local time after mount (layout effect); `Message` no longer defaults `time` to `new Date()` itself. `GlobalProvider` reads users/channels/user_groups from `data` every render (no state copy, setters removed). Markdown keeps footnote ids/`data-footnote-*`/aria attributes with a `clobberPrefix` of instance id (after mount) + `useId` + length-prefixed block_id, so server output keeps blocks and messages apart, and in-page `#` links open in place. |
+| 2026-12-21 | Claude + Stephen | Added the `question` block: §4.5 row, §6.1 `QuestionBlock` and its question, option and answer types, Ch. 13 file tree. |

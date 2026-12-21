@@ -632,6 +632,67 @@ export const FIXTURES: Fixture[] = [
     ],
   },
   {
+    id: "question",
+    label: "Question · open and answered",
+    blocks: [
+      {
+        type: "question",
+        block_id: "deploy_questions",
+        questions: [
+          {
+            question: "Where should I deploy this build?",
+            header: "Environment",
+            options: [
+              {
+                label: "Staging",
+                description: "Let QA review it first",
+                preview: "slack deploy --env staging",
+              },
+              {
+                label: "Production",
+                description: "Release it to everyone",
+                preview: "slack deploy --env production",
+              },
+            ],
+          },
+          {
+            question: "Which checks should I run?",
+            header: "Checks",
+            multi_select: true,
+            options: [
+              { label: "Unit tests" },
+              { label: "Smoke tests" },
+              { label: "Accessibility audit" },
+            ],
+          },
+        ],
+      },
+      { type: "divider" },
+      {
+        type: "question",
+        block_id: "deploy_questions_answered",
+        questions: [
+          {
+            question: "Where should I deploy this build?",
+            header: "Environment",
+            options: [{ label: "Staging" }, { label: "Production" }],
+          },
+          {
+            question: "Who should review it?",
+            header: "Reviewer",
+            options: [{ label: "QA" }, { label: "Design" }],
+          },
+        ],
+        submitted: true,
+        answered_by: "U12345678",
+        answers: [
+          { question: "Where should I deploy this build?", answer: "Staging" },
+          { question: "Who should review it?", answer: "" },
+        ],
+      },
+    ],
+  },
+  {
     // An employee answering a survey in Slack. Every pick is logged under the preview via
     // hooks.onAction, which is what a host uses to rebuild the blocks (conditional questions).
     id: "survey-modal",

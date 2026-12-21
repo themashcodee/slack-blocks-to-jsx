@@ -20,6 +20,7 @@ import {
   Layout,
   MarkdownBlockComponent,
   Plan,
+  Question,
   RichText,
   Section,
   Table,
@@ -72,6 +73,7 @@ export const getBlockComponent = (block: Block): ReactNode => {
   if (block.type === "table") return <Table data={block} />;
   if (block.type === "markdown") return <MarkdownBlockComponent data={block} />;
   if (block.type === "plan") return <Plan data={block} />;
+  if (block.type === "question") return <Question data={block} />;
   if (block.type === "task_card") return <TaskCard data={block} />;
   if (block.type === "alert") return <Alert data={block} />;
   if (block.type === "card") return <Card data={block} />;
