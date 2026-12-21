@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.7.0...v1.8.0) (2026-12-21)
+
+
+### Features
+
+* render the question block ([#161](https://github.com/themashcodee/slack-blocks-to-jsx/issues/161)) ([9818cf7](https://github.com/themashcodee/slack-blocks-to-jsx/commit/9818cf7fce3571b72140e8b637f15629e431a703))
+
 ## [1.7.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.6.3...v1.7.0) (2026-12-16)
 
 
