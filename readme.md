@@ -555,6 +555,7 @@ import type {
   DataVisualizationBlock,
   LayoutBlock,
   AuthProviderBlock,
+  QuestionBlock,
 
   // Element types
   ButtonElement,
@@ -644,6 +645,7 @@ The library uses a consistent BEM-like naming convention:
 | `.slack_blocks_to_jsx__markdown_block`  | Markdown block        |
 | `.slack_blocks_to_jsx__plan`            | Plan block            |
 | `.slack_blocks_to_jsx__task_card`       | Task card block       |
+| `.slack_blocks_to_jsx__question`        | Question block        |
 
 ### Element Classes
 

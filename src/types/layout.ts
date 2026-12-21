@@ -49,6 +49,7 @@ export type Block =
   | LayoutBlock
   | MarkdownBlock
   | PlanBlock
+  | QuestionBlock
   | SectionBlock
   | TableBlock
   | TaskCardBlock
@@ -576,6 +577,100 @@ export type TaskCardBlock = {
   output?: RichTextBlock;
   sources?: UrlSourceElement[];
   status?: "pending" | "in_progress" | "complete" | "error";
+  block_id?: string;
+};
+
+/**
+ * One choice in a {@link Question}.
+ */
+export type QuestionOption = {
+  /**
+   * The text of the option. Maximum length is 75 characters. Unique within the question.
+   */
+  label: string;
+  /**
+   * A second line under the label that explains the option. Maximum length is 200 characters.
+   */
+  description?: string;
+  /**
+   * Text shown in a code-style panel while the option is selected. Maximum length is 2000
+   * characters.
+   */
+  preview?: string;
+};
+
+/**
+ * One question in a {@link QuestionBlock}. An ***Other*** option is added to every question.
+ */
+export type Question = {
+  /**
+   * The question to ask. Maximum length is 500 characters. Unique within the block.
+   */
+  question: string;
+  /**
+   * A short label shown above the question. Maximum length is 30 characters. Unique within the
+   * block.
+   */
+  header: string;
+  /**
+   * 2 to 10 options.
+   */
+  options: QuestionOption[];
+  /**
+   * Whether the user can choose more than one option. Defaults to ***false***.
+   */
+  multi_select?: boolean;
+};
+
+/**
+ * Slack's record of the answer to one {@link Question}.
+ */
+export type QuestionAnswer = {
+  question: string;
+  /**
+   * The chosen label, several labels joined with ***", "***, ***"Other: "*** followed by the typed
+   * text, or an empty string for a skipped question.
+   */
+  answer: string;
+  header?: string;
+  selected_options?: string[];
+  other_text?: string;
+};
+
+export type QuestionBlock = {
+  /**
+   * Available in surfaces: **Messages**
+   *
+   * * Docs: {@link https://docs.slack.dev/reference/block-kit/blocks/question-block View here}
+   *
+   * A ***question*** block asks the user one or more multiple-choice questions and submits every
+   * answer at once.
+   */
+  type: "question";
+  /**
+   * 1 to 10 questions.
+   */
+  questions: Question[];
+  /**
+   * Set by Slack once a user submits. The block then renders as a read-only summary.
+   */
+  submitted?: boolean;
+  /**
+   * Set by Slack once a user submits: one entry per question.
+   */
+  answers?: QuestionAnswer[];
+  /**
+   * Set by Slack: the ID of the user who submitted.
+   */
+  answered_by?: string;
+  /**
+   * Set by Slack for clients that can't render the block. Not rendered by this library.
+   */
+  fallback?: Block[];
+  /**
+   * A string acting as a unique identifier for a block. If not specified, one will be generated.
+   * Maximum length for this field is 255 characters.
+   */
   block_id?: string;
 };
 
