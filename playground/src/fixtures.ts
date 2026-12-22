@@ -132,6 +132,17 @@ export const FIXTURES: Fixture[] = [
           },
         ],
       },
+      {
+        type: "card",
+        slack_icon: { type: "icon", name: "calendar" },
+        title: { type: "plain_text", text: "Offsite planning" },
+        body: { type: "mrkdwn", text: "Thursday, 2:00 PM to 3:00 PM" },
+        actions: [
+          { type: "button", text: plain("Accept"), style: "primary", action_id: "accept" },
+          { type: "button", text: plain("Maybe"), action_id: "maybe" },
+          { type: "button", text: plain("Decline"), style: "danger", action_id: "decline" },
+        ],
+      },
     ],
   },
   {
