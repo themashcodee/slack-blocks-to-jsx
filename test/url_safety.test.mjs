@@ -275,7 +275,8 @@ test("allowed URLs render untouched at every sink", () => {
     'href="/relative/path"',
     'href="https://example.com/c"',
     'href="https://example.com/d"',
-    'src="https://example.com/d.png"',
+    // an image in a markdown block is a link to it, as in Slack
+    'href="https://example.com/d.png"',
     'src="data:image/png;base64,iVBORw0KGgo="',
     'src="//cdn.example.com/e.png"',
     'href="https://example.com/f"',
@@ -287,10 +288,12 @@ test("allowed URLs render untouched at every sink", () => {
 test("the markdown block routes links and images through the same filter", () => {
   const bad = render([markdown(`[x](${JS}) ![y](${JS}) ![z](data:text/html,<b>)`)]);
   assertInert(bad, "a", "href");
-  assertInert(bad, "img", "src");
+  assert.doesNotMatch(bad, /javascript:|data:text/);
 
-  // react-markdown's own filter would have blanked this; the override reaches it because the
-  // block hands `urlTransform` to react-markdown instead of filtering after the fact
+  const reference = render([markdown(`[x] ![y][x]\n\n[x]: ${JS}`)]);
+  assertInert(reference, "a", "href");
+  assert.doesNotMatch(reference, /javascript:/);
+
   const custom = render([markdown("[x](slack://channel?id=C1)")], {
     urlTransform: (url, kind) => (url.startsWith("slack://") ? url : safeUrl(url, kind)),
   });

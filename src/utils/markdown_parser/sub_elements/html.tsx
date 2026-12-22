@@ -1,3 +1,4 @@
+import { decodeSlackText } from "../../slack_text";
 import { HTMLSubElement } from "../types";
 
 type Props = {
@@ -20,7 +21,7 @@ export const HTML = (props: Props) => {
         return (
           <span key={index}>
             {index > 0 && <span className="slack_blocks_to_jsx__line_break_not_first"></span>}
-            {line}
+            {decodeSlackText(line)}
           </span>
         );
       })}

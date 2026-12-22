@@ -10,19 +10,6 @@ import { SlackEmojiType, type IDelimiter, type IThis, type IToken, type T } from
 export const match: IMatchInlineHookCreator<T, IDelimiter, IToken, IThis> = function (api) {
   return { findDelimiter, processSingleDelimiter };
 
-  function hasSpaceBetween(
-    nodePoints: ReadonlyArray<INodePoint>,
-    startIndex: number,
-    endIndex: number,
-  ): boolean {
-    for (let i = startIndex + 1; i < endIndex; ++i) {
-      if (nodePoints[i]?.codePoint === AsciiCodePoint.SPACE) {
-        return true; // Found a space between the colons
-      }
-    }
-    return false;
-  }
-
   function isPartOfLink(nodePoints: ReadonlyArray<INodePoint>, index: number): boolean {
     // Check for common URL protocols preceding the colon (e.g., http:, https:, wss:, etc.)
     const protocolCheck = () => {
@@ -59,7 +46,7 @@ export const match: IMatchInlineHookCreator<T, IDelimiter, IToken, IThis> = func
         const endIndex = findEndDelimiter(nodePoints, i, blockEndIndex);
 
         if (isPartOfLink(nodePoints, i)) continue;
-        if (hasSpaceBetween(nodePoints, i, endIndex)) continue;
+        if (nodePoints[i - 1]?.codePoint === AsciiCodePoint.BACKSLASH) continue;
 
         if (endIndex !== -1) {
           potentialDelimiters.push({
@@ -99,17 +86,22 @@ export const match: IMatchInlineHookCreator<T, IDelimiter, IToken, IThis> = func
     }
   }
 
+  /** The index of the closing colon, or -1 when the colon at `startIndex` opens no emoji. */
   function findEndDelimiter(
     nodePoints: ReadonlyArray<INodePoint>,
     startIndex: number,
     blockEndIndex: number,
   ): number {
-    for (let i = startIndex + 1; i < blockEndIndex; ++i) {
-      if (nodePoints[i]?.codePoint === AsciiCodePoint.COLON) {
-        return i;
-      }
+    let text = "";
+    for (let i = startIndex; i < blockEndIndex; ++i) {
+      const code_point = nodePoints[i]?.codePoint ?? -1;
+      // yozora gives line ends a negative code point
+      const character = code_point < 0 ? "" : String.fromCodePoint(code_point);
+      if (!/[a-zA-Z0-9_\-+':]/.test(character)) break;
+      text += character;
     }
-    return -1; // Not found
+    const match = /^:[^:]+(?:::skin-tone-[2-6](?:-[2-6])?)?:/.exec(text);
+    return match ? startIndex + match[0].length - 1 : -1;
   }
 
   function processSingleDelimiter(

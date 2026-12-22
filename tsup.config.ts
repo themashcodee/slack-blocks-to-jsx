@@ -1,9 +1,10 @@
 import { defineConfig } from "tsup";
+import { trimHtmlEntities } from "./html_entities";
 
 export default defineConfig({
   entry: ["src/index.ts"],
   format: ["cjs", "esm"],
   dts: true,
   minify: true,
-  external: ["react-markdown", "remark-gfm", "node-emoji"],
+  esbuildPlugins: [trimHtmlEntities()],
 });

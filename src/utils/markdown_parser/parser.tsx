@@ -1,25 +1,10 @@
-import YozoraParser from "@yozora/parser";
 import { ReactNode } from "react";
 import { GlobalStore } from "../../store";
 import { Blockquote, Code, Paragraph } from "./elements";
-import {
-  SlackBroadcastTokenizer,
-  SlackChannelMentionTokenizer,
-  SlackDateTokenizer,
-  SlackEmojiTokenizer,
-  SlackUserGroupMentionTokenizer,
-  SlackUserMentionTokenizer,
-} from "./tokenizers";
+import { createMrkdwnParser } from "./parsers";
 import { MarkdownElement } from "./types";
 
-const parser = new YozoraParser()
-  .unmountTokenizer("@yozora/tokenizer-list")
-  .useTokenizer(new SlackUserMentionTokenizer())
-  .useTokenizer(new SlackChannelMentionTokenizer())
-  .useTokenizer(new SlackUserGroupMentionTokenizer())
-  .useTokenizer(new SlackBroadcastTokenizer())
-  .useTokenizer(new SlackDateTokenizer())
-  .useTokenizer(new SlackEmojiTokenizer());
+let parser: ReturnType<typeof createMrkdwnParser> | undefined;
 
 type Options = {
   markdown: boolean;
@@ -92,6 +77,11 @@ export const markdown_parser = (markdown: string, options: Options): ReactNode =
   // REPLACE <!channel> with @channel
   text_string = text_string.replace(/<!channel>/g, "@channel");
 
+  // Slack decodes only `&amp;`, `&lt;` and `&gt;` here. The parser decodes every HTML entity, so
+  // escape the ampersand of the others to keep them as typed.
+  text_string = text_string.replace(/&(?!(?:amp|lt|gt);)(?=#?\w+;)/g, "&amp;");
+
+  parser ??= createMrkdwnParser();
   const parsed_data = parser.parse(text_string);
 
   const elements = parsed_data.children as unknown as MarkdownElement[];

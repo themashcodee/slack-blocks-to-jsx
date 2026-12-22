@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { useGlobalData } from "../../../store";
 import { InlineCodeSubElement } from "../types";
+import { decodeSlackText } from "../../slack_text";
 
 type Props = {
   element: InlineCodeSubElement;
@@ -58,7 +59,12 @@ function parseInlineCodeValue(value: string): ParsedPart[] {
     parts.push({ type: "text", content: value.slice(lastIndex) });
   }
 
-  return parts;
+  // the parser leaves escapes in code alone
+  return parts.map((part) =>
+    part.type === "text"
+      ? { type: "text", content: decodeSlackText(part.content) }
+      : { type: "link", url: decodeSlackText(part.url), label: decodeSlackText(part.label) },
+  );
 }
 
 export const InlineCode = (props: Props) => {
@@ -85,7 +91,7 @@ export const InlineCode = (props: Props) => {
   if (parts.every((part) => part.type === "text")) {
     return (
       <code className="slack_code_inline inline-block px-1 text-xs whitespace-pre-wrap break-words rounded-[3px] border border-black-primary/[0.13] dark:border-dark-code-border bg-black-primary/[0.04] dark:bg-dark-code-bg text-red-primary dark:text-dark-text-primary font-mono">
-        {element.value}
+        {decodeSlackText(element.value)}
       </code>
     );
   }
