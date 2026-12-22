@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.8.0...v1.9.0) (2026-12-22)
+
+
+### Features
+
+* render card subtext and static_select show_search_input ([#163](https://github.com/themashcodee/slack-blocks-to-jsx/issues/163)) ([d7d4733](https://github.com/themashcodee/slack-blocks-to-jsx/commit/d7d4733367566a61df0e12b7c936e5b51e8c5aa0))
+
 ## [1.8.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.7.0...v1.8.0) (2026-12-21)
 
 
