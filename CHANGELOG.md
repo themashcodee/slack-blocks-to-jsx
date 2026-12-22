@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.10.0...v1.11.0) (2026-12-22)
+
+
+### Features
+
+* draw cards as Slack does and export SlackIcon ([#167](https://github.com/themashcodee/slack-blocks-to-jsx/issues/167)) ([73f9e92](https://github.com/themashcodee/slack-blocks-to-jsx/commit/73f9e921f91f02ab4fdc56eb598f2eb7eb99d379))
+* rebuild static_select from Slack's real rendering ([#169](https://github.com/themashcodee/slack-blocks-to-jsx/issues/169)) ([e831a23](https://github.com/themashcodee/slack-blocks-to-jsx/commit/e831a237ed8d54994f83d220378f6db7a0871506))
+
 ## [1.10.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.9.0...v1.10.0) (2026-12-22)
 
 
