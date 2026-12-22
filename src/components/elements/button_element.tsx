@@ -26,7 +26,7 @@ const STYLE_CLASSES = {
   card: {
     primary: "bg-green-primary dark:bg-[rgb(23,126,86)] text-white-primary",
     danger: "bg-red-primary dark:bg-[rgb(211,48,93)] text-white-primary",
-    none: "border border-[rgba(94,93,96,0.45)] dark:border-[rgba(121,124,129,0.5)] bg-white-primary dark:bg-dark-bg-primary text-black-primary dark:text-white-secondary hover:bg-white-secondary dark:hover:bg-dark-bg-secondary",
+    none: "border border-[rgba(94,93,96,0.45)] dark:border-[rgba(121,124,129,0.5)] bg-white-primary dark:bg-dark-bg-primary text-black-primary dark:text-white-secondary hover:bg-white-secondary dark:hover:bg-dark-bg-primary",
   },
 };
 
