@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import ReactDOMServer from "react-dom/server";
-import { Message } from "../dist/index.mjs";
+import { Message, SlackIcon } from "../dist/index.mjs";
 
 const render = (card) =>
   ReactDOMServer.renderToStaticMarkup(
@@ -23,7 +23,7 @@ test("a card shows its subtext between the body and the actions", () => {
     subtext: { type: "mrkdwn", text: "*12* people accepted" },
     actions: [{ type: "button", action_id: "join", text: { type: "plain_text", text: "Join" } }],
   });
-  const [body, subtext, actions] = ["card_body mt-1", "card_subtext", "card_actions"].map((name) =>
+  const [body, subtext, actions] = ["card_body\"", "card_subtext", "card_actions"].map((name) =>
     html.indexOf(name),
   );
   assert.ok(body > -1 && body < subtext && subtext < actions);
@@ -65,16 +65,36 @@ test("every icon name Slack documents renders", () => {
   }
 });
 
-test("three card buttons run danger, default, primary, with danger at the far left", () => {
-  const html = render({
-    actions: [button("accept", "primary"), button("maybe"), button("decline", "danger")],
-  });
-  assert.deepEqual(buttonOrder(html), ["decline", "maybe", "accept"]);
-  assert.match(html, /mr-auto"><button[^>]* id="decline"/);
-});
+// Orders read off Slack's own client; n is an unstyled button, d danger, p primary.
+const STYLES = { d: "danger", p: "primary" };
 
-test("two card buttons stay together, with danger on the left", () => {
-  const html = render({ actions: [button("keep"), button("remove", "danger")] });
-  assert.deepEqual(buttonOrder(html), ["remove", "keep"]);
-  assert.doesNotMatch(html, /mr-auto/);
+for (const [payload, left, right] of [
+  ["dn", "", "d1 n2"],
+  ["nd", "", "d2 n1"],
+  ["pn", "", "n2 p1"],
+  ["d", "", "d1"],
+  ["pnd", "d3", "n2 p1"],
+  ["pnn", "", "n2 n3 p1"],
+  ["ppd", "d3", "p1 p2"],
+  ["ndd", "d2 d3", "n1"],
+  ["ddd", "d1 d2 d3", ""],
+]) {
+  test(`card buttons ${payload} show "${left}" on the left and "${right}" on the right`, () => {
+    const actions = [...payload].map((c, i) => button(`${c}${i + 1}`, STYLES[c]));
+    const [, leftHtml = "", rightHtml = ""] =
+      render({ actions }).match(
+        /card_actions"[^>]*>(?:<div class="[^"]*card_actions_left">(.*?)<\/div>)?(?:<div class="[^"]*card_actions_right">(.*?)<\/div>)?/,
+      ) ?? [];
+    assert.equal(buttonOrder(leftHtml).join(" "), left);
+    assert.equal(buttonOrder(rightHtml).join(" "), right);
+  });
+}
+
+test("SlackIcon renders on its own", () => {
+  const icon = (name) =>
+    ReactDOMServer.renderToStaticMarkup(
+      React.createElement(SlackIcon, { data: { type: "icon", name }, className: "size-4" }),
+    );
+  assert.match(icon("gear"), /^<svg[^>]*data-icon="gear"[^>]*class="size-4"/);
+  assert.equal(icon("not-an-icon"), "");
 });

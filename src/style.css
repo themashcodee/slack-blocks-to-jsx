@@ -528,27 +528,6 @@
     @apply flex items-center;
   }
 
-  /* Card Block */
-  & .slack_blocks_to_jsx__card {
-    @apply text-base;
-  }
-
-  & .slack_blocks_to_jsx__card_hero img {
-    @apply block;
-  }
-
-  & .slack_blocks_to_jsx__card_title {
-    @apply leading-snug;
-  }
-
-  & .slack_blocks_to_jsx__card_subtitle {
-    @apply leading-snug;
-  }
-
-  & .slack_blocks_to_jsx__card_actions .slack_blocks_to_jsx__button_element {
-    @apply min-w-0;
-  }
-
   /* Carousel Block */
   & .slack_blocks_to_jsx__carousel_track {
     scroll-behavior: smooth;
