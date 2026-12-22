@@ -169,7 +169,7 @@ test("every <a href> sink drops a javascript: URL but still renders the link", (
 
   // a date's link is optional to begin with, so a rejected one renders the date with no anchor
   const date = render([section(`<!date^1700000000^{date}^${JS}|Nov 14>`)]);
-  assert.match(date, /<span class="slack_date">November 14, 2023<\/span>/);
+  assert.match(date, /<span class="slack_date">November 14th, 2023<\/span>/);
   assert.doesNotMatch(date, /<a\b/);
 });
 

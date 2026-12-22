@@ -54,7 +54,7 @@ export const RichTextSectionElement = (props: RichTextSectionElementProps) => {
   }
 
   if (element.type === "date") {
-    const { timestamp, format, style } = element;
+    const { timestamp, format, url, fallback, style } = element;
 
     return (
       <span
@@ -71,8 +71,8 @@ export const RichTextSectionElement = (props: RichTextSectionElementProps) => {
           element={{
             type: "slack_date",
             value: {
-              fallbackText: "",
-              optionalLink: "",
+              fallbackText: fallback ?? "",
+              optionalLink: url ?? "",
               timestamp: timestamp.toString(),
               tokenString: format,
             },

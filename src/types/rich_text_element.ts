@@ -70,6 +70,8 @@ export type RichTextSectionDate = {
   type: "date";
   timestamp: number;
   format: string;
+  url?: string;
+  fallback?: string;
   style?: RichTextSectionElementStyleCode;
 };
 

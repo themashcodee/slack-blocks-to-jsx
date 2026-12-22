@@ -685,7 +685,7 @@ Custom tokenizers (each has its own folder with `match.ts`, `parse.ts`, `tokeniz
 - `slack_channel_mention` — `<#C123>` / `<#C123|name>`
 - `slack_user_group_mention` — `<!subteam^G123>` / `<!subteam^G123|@name>`
 - `slack_broadcast` — `<!channel>`, `<!here>`, `<!everyone>`
-- `slack_date` — `<!date^ts^format|fallback>`
+- `slack_date` — `<!date^ts^format|fallback>`. Rendered by `sub_elements/slack_date.tsx`, which rich_text `date` elements share. Text comes from `src/utils/slack_date_format.ts`, worded from real Slack. Until mounted (`useMounted`) it is absolute and in UTC, so server HTML hydrates in any time zone; then it switches to the viewer's zone and clock
 - `slack_emoji` — `:emoji_name:` including skin-tone variants
 
 Output is `ReactNode` via the `elements/` and `sub_elements/` folders (Blockquote, Code, Paragraph + Delete, Emphasis, InlineCode, Link, Strong, Text, HTML, SlackUserMention, etc.).
@@ -896,7 +896,7 @@ slack blocks to jsx library/
 │       ├── date.ts
 │       ├── is_accessory_stacked.ts
 │       ├── merge_classes.ts
-│       ├── numbers.ts
+│       ├── numbers.ts  slack_date_format.ts  use_mounted.ts
 │       ├── remark_slack_emoji.ts        # emoji rule for the markdown block (react-markdown/mdast)
 │       ├── safe_url.ts                   # URL scheme allowlist + UrlTransform types (see §7.4)
 │       ├── sanitize_for_slack.ts
@@ -1053,3 +1053,4 @@ Add `view: { title, submit?, close? }` (plain_text objects) to preview the block
 | 2026-12-21 | Claude + Stephen | Added `subtext` to `CardBlock` (§4.6, §6.1) and `show_search_input` to `static_select`: `false` drops the search field and makes the whole control the trigger. Omitted still shows it; Slack flips its own default between 2027-01-13 and 2027-01-20. |
 | 2026-12-22 | Claude + Stephen | Added `slack_icon` to `CardBlock` (§4.6, §6.1) and put card buttons in Slack's order, right-aligned. |
 | 2026-12-22 | Claude + Stephen | Rebuilt both `static_select` controls from Slack's real rendering (§7.5): combobox and listbox with full keyboard support, Slack's sizes and colours in light and dark, word-start matching, type-to-jump. |
+| 2026-12-22 | Claude + Stephen | Slack dates hydrate cleanly and read as in Slack (§8.2): UTC and absolute until mounted (new `src/utils/use_mounted.ts`, shared with the header), then viewer-local. Ordinals, year left out within 182 days, lower-case relative days, `{ago}` thresholds and unknown-token fallback in new `src/utils/slack_date_format.ts`. rich_text `date` honours `url` and `fallback`. Tests: `test/slack_date.test.mjs`. |
