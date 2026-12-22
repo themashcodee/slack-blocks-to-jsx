@@ -40,6 +40,29 @@ module.exports = {
 					"primary.3": "rgba(0, 122, 90, 0.3)",
 					secondary:"rgb(32, 162, 113)"
 				},
+				// Slack's own select colours, read from its web client (light and dark)
+				select: {
+					"control": "#ffffff",
+					"menu": "#f8f8f8",
+					"text": "#1d1c1d",
+					"muted": "#454447",
+					"placeholder": "#5e5d60",
+					"accent": "#1264a3",
+					"border": "#7c7a7f",
+					"line": "#5e5d6021",
+					"hint": "#1d1c1d0f",
+					"key": "#f8f8f8",
+					"dark-control": "#1a1d21",
+					"dark-text": "#f8f8f8",
+					"dark-muted": "#b9babd",
+					"dark-placeholder": "#9a9b9e",
+					"dark-accent": "#2ba5ce",
+					"dark-active": "#0a77a7",
+					"dark-border": "#797c81",
+					"dark-line": "#797c814d",
+					"dark-hint": "#f8f8f80f",
+					"dark-key": "#212428",
+				},
 				broadcast: {
 					text: "rgb(29, 28, 29)",
 					bg: "rgba(244, 196, 0, 0.18)",
@@ -72,6 +95,12 @@ module.exports = {
 						bg: "rgba(222, 167, 0, 0.18)",
 					},
 				},
+			},
+			boxShadow: {
+				"menu-focus": "0 0 0 1px #1264a3, 0 0 0 5px #1264a34d",
+				"menu-focus-dark": "0 0 0 1px #2ba5ce, 0 0 0 5px #2ba5ce4d",
+				"menu-panel": "0 0 0 1px #5e5d6021, 0 4px 6px -4px #00000019, 0 10px 15px -3px #00000019",
+				"menu-panel-dark": "0 0 0 1px #797c814d, 0 4px 6px -4px #00000019, 0 10px 15px -3px #00000019",
 			},
 			fontSize: {
 				"small": ["13px", "1.38461538"],

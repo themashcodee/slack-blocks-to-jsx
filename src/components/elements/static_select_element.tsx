@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { StaticSelectElement as StaticSelectElementType } from "../../types";
+import type { KeyboardEvent } from "react";
+import type { OptionObject, StaticSelectElement as StaticSelectElementType } from "../../types";
 import { useElementState, useGlobalData } from "../../store";
 import {
   merge_classes,
-  preventEnterSubmit,
   useResettableState,
+  useInstanceId,
   isEventInside,
   decodeSlackText,
   knownOption,
@@ -19,6 +20,50 @@ type TextObjectProps = {
   label?: string;
 };
 
+type Row =
+  | { kind: "option"; option: OptionObject; grouped: boolean; index: number }
+  | { kind: "header"; label: OptionObject["text"] }
+  | { kind: "divider" };
+
+// Slack's measurements, in px
+const PADDING = 12;
+const MAX_MENU = 264;
+const OVERLAP = 4;
+const VIEWPORT_MARGIN = 12;
+const MIN_ROOM_BELOW = 160;
+const TYPEAHEAD_RESET_MS = 1000;
+
+const labelOf = (option: OptionObject) => decodeSlackText(option.text.text);
+
+/** Slack matches the start of any word, in any case: "up" finds "Product updates", "ook" nothing. */
+const matches = (option: OptionObject, query: string) => {
+  const label = labelOf(option).toLowerCase();
+  const q = query.trim().toLowerCase();
+  if (!q || label.startsWith(q)) return true;
+  for (let i = label.indexOf(q, 1); i > 0; i = label.indexOf(q, i + 1))
+    if (!/[\p{L}\p{N}]/u.test(label[i - 1]!)) return true;
+  return false;
+};
+
+const Chevron = ({ className }: { className: string }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 20 20"
+    aria-hidden="true"
+    className={className}
+  >
+    <path
+      fill="currentColor"
+      d="M13.22 7.47a.75.75 0 1 1 1.06 1.06l-3.75 3.75a.75.75 0 0 1-1.06 0L5.72 8.53a.75.75 0 1 1 1.06-1.06L10 10.69z"
+    />
+  </svg>
+);
+
+/**
+ * Slack draws two different controls: a searchable text input, and with `show_search_input: false`
+ * a plain button-like box. They share one menu. Focus stays on the control the whole time and the
+ * highlighted row is only pointed at (`aria-activedescendant`), as in Slack.
+ */
 export const StaticSelectElement = (props: TextObjectProps) => {
   const {
     action_id,
@@ -28,36 +73,43 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     initial_option,
     option_groups,
     placeholder,
-    show_search_input = true,
+    show_search_input: searchable = true,
   } = props.data;
-  const [visible, setVisible] = useState(focus_on_load ?? false);
+  const [visible, setVisible] = useState(false);
   const [search, setSearch] = useState("");
+  const [active, setActive] = useState(0);
+  // After typing, Slack marks the first hit in gray with an "Enter" key until the arrows move.
+  const [hint, setHint] = useState(false);
+  const [placement, setPlacement] = useState({ above: false, max_height: MAX_MENU });
   const initial_value = initial_option && "value" in initial_option ? initial_option.value : "";
   const [stored, setSelected] = useResettableState(initial_value, initial_value);
   const { hooks } = useGlobalData();
+  const id = useInstanceId();
   const root_ref = useRef<HTMLDivElement>(null);
-  const trigger_ref = useRef<HTMLButtonElement>(null);
-  const search_ref = useRef<HTMLInputElement>(null);
+  const input_ref = useRef<HTMLInputElement>(null);
+  const button_ref = useRef<HTMLDivElement>(null);
+  const list_ref = useRef<HTMLDivElement>(null);
+  const typed = useRef({ text: "", at: 0 });
 
-  // focus_on_load opens the popup (initial `visible`) and puts keyboard focus in its search field,
-  // or on the trigger when there is none
+  const control = () => (searchable ? input_ref.current : button_ref.current);
+
+  // Like any other focus in Slack, this does not open the menu.
   useEffect(() => {
-    if (focus_on_load) (search_ref.current ?? trigger_ref.current)?.focus();
+    if (focus_on_load) (input_ref.current ?? button_ref.current)?.focus();
   }, [focus_on_load]);
 
   // A query typed before the host removed the search field would keep filtering with no way to clear it.
   useEffect(() => {
-    if (!show_search_input) setSearch("");
-  }, [show_search_input]);
+    if (!searchable) {
+      setSearch("");
+      setHint(false);
+    }
+  }, [searchable]);
 
   useEffect(() => {
-    // Containment, not ids: a mousedown on an option's text used to close the popup before the
-    // option's click could fire, and fixed ids collide between several selects.
+    // Containment, not ids: fixed ids collide between several selects.
     const handleClickOutside = (e: MouseEvent) => {
-      if (!isEventInside(e, root_ref.current)) {
-        setVisible(false);
-        setSearch("");
-      }
+      if (!isEventInside(e, root_ref.current)) setVisible(false);
     };
 
     // the document the element lives in: a preview rendered into an iframe has its own
@@ -69,20 +121,41 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     };
   }, []);
 
-  const allOptions = useMemo(() => {
-    if (option_groups && option_groups.length > 0) {
-      return option_groups.flatMap((group) => group.options);
-    }
-    return options ?? [];
-  }, [options, option_groups]);
+  const allOptions = useMemo(
+    () =>
+      option_groups && option_groups.length > 0
+        ? option_groups.flatMap((group) => group.options)
+        : (options ?? []),
+    [options, option_groups],
+  );
 
   // A removed option is dropped for good, so it cannot come back selected if restored later.
   const selected = allOptions.some((o) => o.value === stored) ? stored : "";
   if (selected !== stored) setSelected(selected);
 
-  const filteredOptions = allOptions.filter((option) => {
-    return decodeSlackText(option.text.text).toLowerCase().includes(search.toLowerCase());
-  });
+  const { rows, shown } = useMemo(() => {
+    const rows: Row[] = [];
+    const shown: OptionObject[] = [];
+    const add = (option: OptionObject, grouped: boolean) => {
+      rows.push({ kind: "option", option, grouped, index: shown.length });
+      shown.push(option);
+    };
+    if (option_groups && option_groups.length > 0) {
+      for (const group of option_groups) {
+        const hits = group.options.filter((o) => matches(o, search));
+        if (!hits.length) continue;
+        if (rows.length) rows.push({ kind: "divider" });
+        rows.push({ kind: "header", label: group.label });
+        hits.forEach((o) => add(o, true));
+      }
+    } else {
+      allOptions.filter((o) => matches(o, search)).forEach((o) => add(o, false));
+    }
+    return { rows, shown };
+  }, [allOptions, option_groups, search]);
+
+  // The host can remove options while the menu is open.
+  const current = Math.min(active, shown.length - 1);
 
   const selected_option = allOptions.find((option) => option.value === selected);
   const publish = useElementState(props.block_id, action_id, {
@@ -90,23 +163,48 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     selected_option: selected_option ? knownOption(selected_option) : null,
   });
 
+  const placeholder_text = decodeSlackText(placeholder?.text ?? "").trim() || "Pick an option";
   // A blank label (Slack surveys use " ") is no accessible name; fall back to the placeholder.
-  const name =
-    props.label?.trim() || decodeSlackText(placeholder?.text ?? "").trim() || "Pick an option";
+  const name = props.label?.trim() || placeholder_text;
 
-  // The query is transient: closing or choosing clears it so the committed selection shows again.
-  // `refocus` when the focused node (an option, Escape inside the popup, the confirm dialog) is
-  // about to unmount, so keyboard focus lands on the trigger instead of the document body.
-  const close = (refocus = false) => {
-    setVisible(false);
-    setSearch("");
-    if (refocus) trigger_ref.current?.focus();
+  const open = (index?: number) => {
+    const rect = root_ref.current?.getBoundingClientRect();
+    const viewport = root_ref.current?.ownerDocument.defaultView?.innerHeight ?? 0;
+    if (rect && viewport) {
+      const below = viewport - VIEWPORT_MARGIN - (rect.bottom - OVERLAP);
+      const above = rect.top + OVERLAP - VIEWPORT_MARGIN;
+      const height = Math.min(
+        MAX_MENU,
+        2 * PADDING + rows.reduce((sum, row) => sum + (row.kind === "divider" ? 16 : 28), 0),
+      );
+      const flip = below < Math.min(height, MIN_ROOM_BELOW) && above > below;
+      setPlacement({
+        above: flip,
+        max_height: Math.max(80, Math.min(MAX_MENU, flip ? above : below)),
+      });
+    }
+    // The plain list starts on the chosen option; the searchable one always starts at the top.
+    const chosen = searchable ? 0 : shown.findIndex((o) => o.value === selected);
+    setActive(index ?? Math.max(0, chosen));
+    setHint(search !== "");
+    setVisible(true);
   };
+
+  const close = () => setVisible(false);
+
+  // Keep the highlighted row in view, with the menu's own padding around it.
+  useEffect(() => {
+    const list = list_ref.current;
+    const row = list?.querySelector<HTMLElement>("[data-active]");
+    if (!visible || !list || !row) return;
+    if (row.offsetTop - PADDING < list.scrollTop) list.scrollTop = row.offsetTop - PADDING;
+    else if (row.offsetTop + row.offsetHeight + PADDING > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight + PADDING - list.clientHeight;
+  }, [visible, current]);
 
   // Runs with the current render's options and hooks, also when a confirm is accepted later:
   // an option the host removed meanwhile is dropped, not reported.
   const select = (value: string) => {
-    close(true);
     const option = allOptions.find((o) => o.value === value);
     if (!option) return;
     setSelected(value);
@@ -124,135 +222,316 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     JSON.stringify([action_id, initial_value]),
   );
 
-  // Native buttons: Tab moves between them, Enter/Space choose. No listbox role, since there is
-  // no arrow-key navigation to back it up.
-  // Option text is plain_text only: render it literally (PlainText), never as mrkdwn, so a
-  // URL-shaped label cannot put a link inside the option button.
-  const renderOption = (option: (typeof allOptions)[number], key: string | number) => (
-    <button
-      type="button"
-      key={key}
-      aria-current={option.value === selected ? "true" : undefined}
-      className="w-full text-left h-7 px-6 flex items-center select-none cursor-pointer hover:bg-blue-primary hover:text-white-primary dark:hover:bg-dark-link focus:bg-blue-primary focus:text-white-primary focus:outline-none"
-      // Close and focus the trigger first: the option unmounts, and the confirm dialog (rendered
-      // outside the select) must return focus to something that still exists.
-      onClick={() => {
-        close(true);
-        ask(option.value);
-      }}
-    >
-      <PlainText data={option.text} />
-    </button>
-  );
+  const pick = (option: OptionObject | undefined) => {
+    if (!option) return;
+    close();
+    setSearch("");
+    ask(option.value);
+  };
+
+  /** Jumps to the first label at or after what was typed, or to the last one, as Slack does. */
+  const jump = (char: string) => {
+    if (!shown.length) return;
+    const now = Date.now();
+    const fresh = !visible || now - typed.current.at > TYPEAHEAD_RESET_MS;
+    const text = (fresh ? "" : typed.current.text) + char.toLowerCase();
+    const labels = shown.map((o) => labelOf(o).toLowerCase());
+    let index = labels.findIndex((label) => label.startsWith(text));
+    if (index < 0) index = labels.findIndex((label) => label >= text);
+    if (index < 0) index = labels.length - 1;
+    if (visible) setActive(index);
+    else open(index);
+    typed.current = { text, at: now };
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    // an IME uses Enter, Escape and the arrows for its own composition
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+
+    if (e.key === "Escape") {
+      if (!visible) return;
+      // an open menu consumes Escape; once closed, Escape is the host's again
+      e.preventDefault();
+      e.stopPropagation();
+      return close();
+    }
+    if (e.key === "Tab") {
+      // Slack takes the highlighted option along, then lets focus move on
+      if (!visible) return;
+      if (confirm && shown.length) e.preventDefault();
+      if (shown.length) pick(shown[current]);
+      else close();
+      return;
+    }
+    if (e.key === "Enter" || (e.key === " " && !searchable)) {
+      // never submits a form the host renders the preview in
+      e.preventDefault();
+      if (visible) pick(shown[current]);
+      else open();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!visible) return open();
+      if (e.key === "ArrowDown") {
+        // the first press only turns the "Enter" hint into the highlight
+        if (!hint) setActive(Math.min(current + 1, shown.length - 1));
+        setHint(false);
+      } else if (current <= 0) setHint(searchable);
+      else setActive(current - 1);
+      return;
+    }
+    if (searchable) return;
+    if (visible && (e.key === "Home" || e.key === "End")) {
+      e.preventDefault();
+      setActive(e.key === "Home" ? 0 : shown.length - 1);
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      jump(e.key);
+    }
+  };
+
+  const list_id = id && `${id}-listbox`;
+  const optionId = (index: number) => (id ? `${id}-option-${index}` : undefined);
+  const combobox = {
+    role: "combobox" as const,
+    "aria-label": name,
+    "aria-expanded": visible,
+    "aria-controls": visible ? list_id : undefined,
+    "aria-activedescendant": visible && shown.length ? optionId(current) : undefined,
+    "aria-describedby": selected_option && id ? `${id}-value` : undefined,
+    onKeyDown,
+  };
+  const box =
+    "rounded-lg border border-select-border dark:border-select-dark-border bg-select-control dark:bg-select-dark-control text-[13px] leading-[1.25] transition-[border,box-shadow] duration-[80ms] ease-out focus:outline-none focus:border-transparent dark:focus:border-transparent focus:shadow-menu-focus dark:focus:shadow-menu-focus-dark slack_blocks_to_jsx__select_control";
+  // While the searchable menu is open the choice makes way for the query and the placeholder.
+  const show_value = searchable && selected_option && !visible;
 
   return (
     <>
       <div
         ref={root_ref}
         id={action_id}
-        className="py-1 px-2 h-7 min-h-[28px] relative flex items-center justify-between rounded text-small w-[190px] border border-black-primary.3 dark:border-dark-border dark:bg-dark-bg-secondary dark:text-dark-text-primary"
-        // Tab past the last option moves focus out: the popup closes with it. Only a real focus
-        // destination counts; a click elsewhere is the mousedown listener's.
+        className="relative w-[190px] h-7 min-h-[28px] shrink-0 text-[13px] leading-[1.25] font-normal whitespace-nowrap text-black-primary dark:text-dark-text-primary slack_blocks_to_jsx__static_select_element"
+        // Only a real focus destination closes it; a click elsewhere is the mousedown listener's.
         onBlur={(e) => {
           if (visible && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node))
             close();
         }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && visible) {
-            // an open popup consumes Escape; once closed, Escape is the host's again
-            e.preventDefault();
-            e.stopPropagation();
-            close(true);
-          }
-        }}
       >
-        {show_search_input && (
-          <input
-            ref={search_ref}
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.currentTarget.value);
-              setVisible(true);
-            }}
-            // Enter has no action here; never let it submit a host form
-            onKeyDown={preventEnterSubmit}
-            className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
-            aria-label={`Search ${name}`}
-          />
-        )}
-
-        {!search && (
+        {searchable ? (
+          <>
+            <input
+              {...combobox}
+              ref={input_ref}
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              aria-autocomplete="list"
+              placeholder={show_value ? undefined : placeholder_text}
+              value={search}
+              onClick={() => !visible && open()}
+              onChange={(e) => {
+                const value = e.currentTarget.value;
+                if (!visible) open();
+                setSearch(value);
+                setActive(0);
+                setHint(true);
+                // Emptying the field also drops the choice.
+                if (!value) setSelected("");
+              }}
+              className={merge_classes([
+                box,
+                "absolute inset-0 w-full h-full py-1 pl-2 pr-7 overflow-hidden text-ellipsis cursor-text placeholder:text-select-placeholder dark:placeholder:text-select-dark-placeholder",
+                show_value ? "text-transparent" : "text-select-text dark:text-select-dark-text",
+              ])}
+            />
+            {show_value && (
+              <div
+                id={id && `${id}-value`}
+                className="absolute inset-0 py-1 pl-2 pr-[29px] flex items-center pointer-events-none"
+              >
+                <span className="block overflow-hidden text-ellipsis">
+                  <PlainText data={selected_option.text} />
+                </span>
+              </div>
+            )}
+            <div
+              id="static_select_dropdown_button"
+              className="absolute right-2 inset-y-0 flex items-center w-5 cursor-pointer text-select-text dark:text-select-dark-text"
+              // keep focus (and the caret) in the field
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                control()?.focus();
+                if (visible) close();
+                else open();
+              }}
+            >
+              <Chevron className="block w-5 h-5 shrink-0" />
+            </div>
+          </>
+        ) : (
           <div
+            {...combobox}
+            ref={button_ref}
+            id="static_select_dropdown_button"
+            tabIndex={0}
+            aria-haspopup="listbox"
+            onClick={(e) => {
+              e.currentTarget.focus();
+              if (visible) close();
+              else open();
+            }}
             className={merge_classes([
-              "absolute w-full h-full pointer-events-none flex items-center",
-              selected_option
-                ? "text-black-primary dark:text-dark-text-primary"
-                : "text-black-primary.3 dark:text-dark-text-secondary",
+              box,
+              "w-full h-full px-2 flex items-center justify-between cursor-pointer select-none",
             ])}
           >
-            <PlainText
-              data={
-                selected_option?.text ??
-                placeholder ?? {
-                  type: "plain_text",
-                  text: "Pick an option",
-                }
-              }
-            />
+            <div id={id && `${id}-value`} className="block overflow-hidden text-ellipsis">
+              {selected_option ? (
+                <PlainText data={selected_option.text} />
+              ) : (
+                <span>
+                  --
+                  <PlainText
+                    data={
+                      placeholder?.text.trim()
+                        ? placeholder
+                        : { type: "plain_text", text: placeholder_text }
+                    }
+                  />
+                  --
+                </span>
+              )}
+            </div>
+            <div className="block ml-2 shrink-0 text-select-text dark:text-select-dark-text">
+              <Chevron className="block w-[13px] h-[13px] shrink-0" />
+            </div>
           </div>
         )}
 
-        <button
-          type="button"
-          className={merge_classes([
-            "absolute right-1 inset-y-0 flex items-center text-black-secondary dark:text-dark-text-secondary z-10",
-            // without a search field, the whole control opens the list
-            show_search_input ? "justify-center w-5" : "justify-end left-0 pr-1",
-          ])}
-          id="static_select_dropdown_button"
-          ref={trigger_ref}
-          aria-label={name}
-          aria-expanded={visible}
-          onClick={() => (visible ? close() : setVisible(true))}
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="3"
-            stroke="currentColor"
-            className="w-3 h-3"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
-          </svg>
-        </button>
-
-        {/* After the trigger so Tab moves from the button into the open list. */}
         {visible && (
           <div
-            className="absolute top-[24px] -left-3 bg-white-secondary dark:bg-dark-bg-secondary border border-gray-primary dark:border-dark-border rounded-[6px] shadow-custom_shadow-1 w-[322px] max-w-[322px] max-h-[240px] overflow-auto py-3 z-20"
             id="static_select_popup"
-            role="group"
-            aria-label={name}
+            className={merge_classes([
+              "absolute -left-3 w-[322px] z-20 rounded overflow-hidden bg-select-menu dark:bg-select-dark-control shadow-menu-panel dark:shadow-menu-panel-dark text-[15px] leading-[1.5] slack_blocks_to_jsx__select_menu",
+              placement.above ? "bottom-[24px]" : "top-[24px]",
+            ])}
           >
-            <div className="flex flex-col">
-              {option_groups && option_groups.length > 0
-                ? option_groups.map((group, gi) => (
-                    <div key={gi} role="group" aria-label={decodeSlackText(group.label.text)}>
-                      <div className="px-6 py-1 text-xs font-semibold text-black-secondary dark:text-dark-text-secondary uppercase">
-                        <PlainText data={group.label} />
-                      </div>
-                      {group.options
-                        .filter((option) =>
-                          decodeSlackText(option.text.text)
-                            .toLowerCase()
-                            .includes(search.toLowerCase()),
-                        )
-                        .map((option, i) => renderOption(option, `${gi}-${i}`))}
+            <div
+              ref={list_ref}
+              id={list_id}
+              role="listbox"
+              aria-label={name}
+              tabIndex={-1}
+              className="relative overflow-y-auto py-3"
+              style={{ maxHeight: placement.max_height }}
+              // keep focus on the control
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              {rows.map((row, i) => {
+                if (row.kind === "divider")
+                  return (
+                    <div
+                      key={i}
+                      role="option"
+                      aria-hidden="true"
+                      aria-selected="false"
+                      className="h-4 flex items-center pointer-events-none"
+                    >
+                      <hr className="w-full h-px my-1 border-t border-select-line dark:border-select-dark-line" />
                     </div>
-                  ))
-                : filteredOptions.map((option, i) => renderOption(option, i))}
+                  );
+                if (row.kind === "header")
+                  return (
+                    <div
+                      key={i}
+                      role="option"
+                      aria-hidden="true"
+                      aria-selected="false"
+                      className="h-7 px-6 flex items-center pointer-events-none text-select-muted dark:text-select-dark-muted"
+                    >
+                      <span className="block w-full overflow-hidden text-ellipsis">
+                        <PlainText data={row.label} />
+                      </span>
+                    </div>
+                  );
+                const { option, index } = row;
+                const is_selected = option.value === selected;
+                const is_active = index === current;
+                return (
+                  <div
+                    key={i}
+                    id={optionId(index)}
+                    role="option"
+                    aria-selected={is_selected}
+                    aria-setsize={shown.length}
+                    aria-posinset={index + 1}
+                    data-active={is_active ? (hint ? "hint" : "true") : undefined}
+                    tabIndex={-1}
+                    // Move, not enter: a list scrolling under a resting pointer must not steal
+                    // the highlight from the keyboard.
+                    onMouseMove={() => {
+                      if (is_active && !hint) return;
+                      setActive(index);
+                      setHint(false);
+                    }}
+                    onClick={() => {
+                      control()?.focus();
+                      pick(option);
+                    }}
+                    className={merge_classes([
+                      "h-7 pr-6 flex items-center cursor-pointer select-none",
+                      row.grouped ? "pl-8" : "pl-6",
+                      is_active && !hint
+                        ? "bg-select-accent dark:bg-select-dark-active text-white-primary"
+                        : is_selected
+                          ? "text-select-accent dark:text-select-dark-accent"
+                          : "text-select-text dark:text-select-dark-text",
+                      is_active && hint ? "bg-select-hint dark:bg-select-dark-hint" : "",
+                    ])}
+                  >
+                    {is_selected && (
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 20 20"
+                        aria-hidden="true"
+                        className="block w-3.5 h-3.5 -ml-4 mr-0.5 shrink-0"
+                      >
+                        <path
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="m4.75 11 3.5 3.5 7-8.75"
+                        />
+                      </svg>
+                    )}
+                    <span className="block w-full overflow-hidden text-ellipsis">
+                      <PlainText data={option.text} />
+                    </span>
+                    {is_active && hint && (
+                      <span
+                        aria-hidden="true"
+                        className="ml-4 mt-[3px] px-1 h-5 min-w-[20px] shrink-0 flex items-center justify-center rounded text-[13px] leading-none border-b border-select-line dark:border-select-dark-line bg-select-key dark:bg-select-dark-key"
+                      >
+                        Enter
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {!shown.length && (
+                <div
+                  role="option"
+                  aria-disabled="true"
+                  aria-selected="false"
+                  className="h-7 px-6 flex items-center text-select-muted dark:text-select-dark-muted"
+                >
+                  😕 Nothing could be found.
+                </div>
+              )}
             </div>
           </div>
         )}
