@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.11.2...v1.12.0) (2026-12-22)
+
+
+### Features
+
+* halve the bundle and draw markdown as Slack does ([#174](https://github.com/themashcodee/slack-blocks-to-jsx/issues/174)) ([cdf15e0](https://github.com/themashcodee/slack-blocks-to-jsx/commit/cdf15e0a2481cb3c07de1a6346e94135cbf85ac8))
+
 ## [1.11.2](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.11.1...v1.11.2) (2026-12-22)
 
 
