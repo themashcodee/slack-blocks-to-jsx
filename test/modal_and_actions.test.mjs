@@ -1819,6 +1819,35 @@ test("focus_on_load focuses select search fields and the first checkbox even whe
   }
 });
 
+test("static_select shows a search field unless show_search_input is false", async () => {
+  const select = (extra) => ({ type: "static_select", action_id: "s", options: [opt("x"), opt("y")], ...extra });
+  const field = (c) => c.querySelector('#s input[type="text"]');
+  for (const extra of [{}, { show_search_input: true }]) {
+    const { container } = await mount(Message, messageProps([input("b", select(extra))]));
+    assert.ok(field(container), JSON.stringify(extra));
+  }
+  const { container } = await mount(
+    Message,
+    messageProps([input("b", select({ show_search_input: false, focus_on_load: true }))]),
+  );
+  assert.equal(field(container), null);
+  const trigger = container.querySelector("#s #static_select_dropdown_button");
+  assert.equal(document.activeElement, trigger);
+  assert.equal(container.querySelectorAll("#s #static_select_popup button").length, 2);
+  await click(buttonByText(container, "Option y"));
+  assert.match(container.querySelector("#s").textContent, /Option y/);
+});
+
+test("removing a static_select's search field clears its query", async () => {
+  const props = (show_search_input) =>
+    messageProps([input("b", { type: "static_select", action_id: "s", options: [opt("x"), opt("y")], show_search_input })]);
+  const { container, rerender } = await mount(Message, props(true));
+  await type(container.querySelector('#s input[type="text"]'), "Option y");
+  assert.equal(container.querySelectorAll("#s #static_select_popup button").length, 1);
+  await rerender(props(false));
+  assert.equal(container.querySelectorAll("#s #static_select_popup button").length, 2);
+});
+
 // ---- review round 4 (1.6.1) -------------------------------------------------------------
 
 test("focus cannot leave an open confirm dialog, even via focus_on_load in new blocks", async () => {

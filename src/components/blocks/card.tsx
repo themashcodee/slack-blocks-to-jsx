@@ -18,7 +18,7 @@ const resolveImageUrl = (img?: CardImage): string | undefined => {
 };
 
 export const Card = (props: CardProps) => {
-  const { title, subtitle, body, hero_image, icon, actions, block_id } = props.data;
+  const { title, subtitle, body, subtext, hero_image, icon, actions, block_id } = props.data;
   const inCarousel = props.inCarousel ?? false;
   const { urlTransform } = useGlobalData();
 
@@ -75,6 +75,12 @@ export const Card = (props: CardProps) => {
         {body && (
           <div className="text-base text-black-primary dark:text-dark-text-primary slack_blocks_to_jsx__card_body mt-1">
             <TextObject data={body} />
+          </div>
+        )}
+
+        {subtext && (
+          <div className="text-small text-black-secondary dark:text-dark-text-secondary slack_blocks_to_jsx__card_subtext">
+            <TextObject data={subtext} />
           </div>
         )}
 

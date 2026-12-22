@@ -751,6 +751,10 @@ export type CardBlock = {
    */
   body?: TextObject;
   /**
+   * Text shown below the body in a smaller, muted style. Maximum length is 200 characters.
+   */
+  subtext?: TextObject;
+  /**
    * Large header image rendered above the title. Matches the {@link ImageBlock} element shape.
    */
   hero_image?: CardImage;

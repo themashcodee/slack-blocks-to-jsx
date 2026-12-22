@@ -487,6 +487,10 @@ export type StaticSelectElement = {
    * A {@link https://api.slack.com/reference/block-kit/composition-objects#text ***plain_text*** only text object} that defines the placeholder text shown on the menu. Maximum length for the text in this field is 150 characters.
    */
   placeholder?: TextObject<"plain_text">;
+  /**
+   * Whether the menu has a search input that filters the options. Slack shows one when the field is omitted, until it {@link https://docs.slack.dev/changelog/2026/12/16/static-select-search-input changes that default} between January 13 and 20, 2027. Defaults to ***true*** here.
+   */
+  show_search_input?: boolean;
 };
 
 export type ExternalSelectElement = {

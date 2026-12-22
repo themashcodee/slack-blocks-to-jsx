@@ -112,6 +112,7 @@ export const FIXTURES: Fixture[] = [
           type: "mrkdwn",
           text: "Unlimited integrations, SSO, audit logs, and priority support. Billed annually.",
         },
+        subtext: { type: "plain_text", text: "14-day free trial, no credit card needed" },
         hero_image: {
           image_url:
             "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=900&q=60",
@@ -734,6 +735,7 @@ export const FIXTURES: Fixture[] = [
           action_id: "answer",
           placeholder: plain("Pick a team"),
           options: [option("Engineering", "eng"), option("Sales", "sales")],
+          show_search_input: false,
         },
       },
       {
