@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.9.0...v1.10.0) (2026-12-22)
+
+
+### Features
+
+* render card slack_icon and order card buttons as Slack does ([#165](https://github.com/themashcodee/slack-blocks-to-jsx/issues/165)) ([5cae1da](https://github.com/themashcodee/slack-blocks-to-jsx/commit/5cae1dad2c5e3e9e04253efc33ff87f9e90574d7))
+
 ## [1.9.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.8.0...v1.9.0) (2026-12-22)
 
 
