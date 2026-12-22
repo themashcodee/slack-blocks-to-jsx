@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.1](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.12.0...v1.12.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* match Slack's card spacing and dark button hover ([#176](https://github.com/themashcodee/slack-blocks-to-jsx/issues/176)) ([dcad99b](https://github.com/themashcodee/slack-blocks-to-jsx/commit/dcad99b72d99fa8bb3ef3e8168a18bb3f7c08db0))
+
 ## [1.12.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.11.2...v1.12.0) (2026-12-22)
 
 
