@@ -312,7 +312,11 @@ export const StaticSelectElement = (props: TextObjectProps) => {
       <div
         ref={root_ref}
         id={action_id}
-        className="relative w-[190px] h-7 min-h-[28px] shrink-0 text-[13px] leading-[1.25] font-normal whitespace-nowrap text-black-primary dark:text-dark-text-primary slack_blocks_to_jsx__static_select_element"
+        className={merge_classes([
+          "relative h-7 min-h-[28px] shrink-0 text-[13px] leading-[1.25] font-normal whitespace-nowrap text-black-primary dark:text-dark-text-primary slack_blocks_to_jsx__static_select_element",
+          // only input blocks pass a label, and Slack stretches the select across them
+          props.label === undefined ? "w-[190px]" : "w-full",
+        ])}
         // Only a real focus destination closes it; a click elsewhere is the mousedown listener's.
         onBlur={(e) => {
           if (visible && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node))
@@ -414,7 +418,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
           <div
             id="static_select_popup"
             className={merge_classes([
-              "absolute -left-3 w-[322px] z-20 rounded overflow-hidden bg-select-menu dark:bg-select-dark-control shadow-menu-panel dark:shadow-menu-panel-dark text-[15px] leading-[1.5] slack_blocks_to_jsx__select_menu",
+              "absolute -left-3 w-[322px] min-w-[calc(100%+22px)] z-20 rounded overflow-hidden bg-select-menu dark:bg-select-dark-control shadow-menu-panel dark:shadow-menu-panel-dark text-[15px] leading-[1.5] slack_blocks_to_jsx__select_menu",
               placement.above ? "bottom-[24px]" : "top-[24px]",
             ])}
           >
