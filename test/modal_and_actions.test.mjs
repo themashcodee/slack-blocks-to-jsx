@@ -63,6 +63,18 @@ const mount = async (Component, props) => {
 const click = (element) => act(async () => element.click());
 const buttonByText = (container, label) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === label);
+// What a static_select lets you pick (its group headers and dividers are aria-hidden).
+const selectRows = (container) => [
+  ...container.querySelectorAll('[role="option"]:not([aria-hidden]):not([aria-disabled])'),
+];
+const rowByText = (container, label) =>
+  selectRows(container).find((row) => row.textContent === label);
+const keydown = (el, key, init = {}) =>
+  act(async () => {
+    el.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }),
+    );
+  });
 
 // React tracks an input's value, so set it through the native setter before firing `input`.
 const type = (element, value) =>
@@ -159,13 +171,7 @@ test("every interactive element reports a block_actions-shaped payload with its 
   // static_select: open, then the browser's mousedown + click on the option's text
   const select = container.querySelector("#team");
   await click(select.querySelector("#static_select_dropdown_button"));
-  const option_text = [
-    ...select.querySelectorAll(
-      "#static_select_popup p, #static_select_popup div, #static_select_popup button",
-    ),
-  ]
-    .filter((el) => el.textContent === "Option y")
-    .pop();
+  const option_text = rowByText(select, "Option y").querySelector("span");
   await act(async () => {
     option_text.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
   });
@@ -437,10 +443,7 @@ test("the hooks prop is current: replacing or removing onAction never calls an o
   const interact = async () => {
     await click(buttonByText(container, "Go"));
     await click(container.querySelector("#pick #static_select_dropdown_button"));
-    const option = [...container.querySelectorAll("#pick #static_select_popup button")]
-      .filter((el) => el.textContent === "Option x")
-      .pop();
-    await click(option);
+    await click(rowByText(container.querySelector("#pick"), "Option x"));
     await click(buttonByText(container, "Link"));
   };
 
@@ -686,50 +689,42 @@ test("static and multi selects are keyboard operable, named and keep focus", asy
   };
 
   const select = container.querySelector("#team");
-  const trigger = select.querySelector("#static_select_dropdown_button");
-  const search = select.querySelector('input[type="text"]');
-  assert.equal(trigger.getAttribute("aria-label"), "Label s");
-  assert.equal(trigger.getAttribute("aria-expanded"), "false");
-  assert.equal(trigger.hasAttribute("aria-haspopup"), false);
-  assert.notEqual(search.getAttribute("tabindex"), "-1");
+  const search = select.querySelector('[role="combobox"]');
+  assert.equal(search.getAttribute("aria-label"), "Label s");
+  assert.equal(search.getAttribute("aria-expanded"), "false");
+  search.focus();
+  assert.equal(select.querySelector('[role="listbox"]'), null, "focus alone does not open it");
 
-  await press(trigger);
-  assert.equal(trigger.getAttribute("aria-expanded"), "true");
-  const popup = select.querySelector("#static_select_popup");
-  assert.equal(popup.getAttribute("aria-label"), "Label s");
-  // plain buttons, no listbox promising arrow-key navigation
-  assert.equal(select.querySelector('[role="listbox"], [role="option"]'), null);
-  const options = popup.querySelectorAll("button");
-  assert.equal(options.length, 2);
-  // the open list follows the trigger in tab order
-  assert.ok(trigger.compareDocumentPosition(options[0]) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+  await key(search, "ArrowDown");
+  assert.equal(search.getAttribute("aria-expanded"), "true");
+  const listbox = select.querySelector('[role="listbox"]');
+  assert.equal(listbox.getAttribute("aria-label"), "Label s");
+  assert.equal(search.getAttribute("aria-controls"), listbox.id);
+  assert.equal(search.getAttribute("aria-activedescendant"), selectRows(select)[0].id);
 
-  // choosing closes the list and hands focus back to the trigger, not the body
-  await press(options[1]);
-  assert.equal(select.querySelector("#static_select_popup"), null);
+  // the field keeps focus while the arrows move, and after a pick
+  await key(search, "ArrowDown");
+  assert.equal(search.getAttribute("aria-activedescendant"), selectRows(select)[1].id);
+  assert.equal(await key(search, "Enter"), true);
+  assert.equal(select.querySelector('[role="listbox"]'), null);
   assert.match(select.textContent, /Option y/);
-  assert.equal(document.activeElement, trigger);
+  assert.equal(document.activeElement, search);
 
-  await press(trigger);
-  assert.equal(
-    select.querySelector('#static_select_popup [aria-current="true"]').textContent,
-    "Option y",
-  );
-  await press(select.querySelectorAll("#static_select_popup button")[0]);
+  await click(search);
+  assert.equal(select.querySelector('[aria-selected="true"]').textContent, "Option y");
+  await click(selectRows(select)[0]);
   assert.match(select.textContent, /Option x/);
-  assert.equal(document.activeElement, trigger);
+  assert.equal(document.activeElement, search);
 
-  // Escape from inside the list closes it and keeps focus on the trigger
-  await press(trigger);
-  const first = select.querySelector("#static_select_popup button");
-  first.focus();
-  await key(first, "Escape");
-  assert.equal(select.querySelector("#static_select_popup"), null);
-  assert.equal(document.activeElement, trigger);
+  await click(search);
+  await key(search, "Escape");
+  assert.equal(select.querySelector('[role="listbox"]'), null);
+  assert.match(select.textContent, /Option x/);
 
   // Enter in the search field never submits the host form, but an IME commit is left alone
   assert.equal(await key(search, "Enter"), true);
   assert.equal(await key(search, "Enter", { isComposing: true }), false);
+  await key(search, "Escape");
 
   const multi = container.querySelector("#days");
   const multi_trigger = multi.querySelector("#static_select_dropdown_button");
@@ -778,27 +773,25 @@ test("picking after a partial search clears the query and shows the pick", async
 
   const select = container.querySelector("#team");
   const search = select.querySelector('input[type="text"]');
-  const trigger = select.querySelector("#static_select_dropdown_button");
-  const shown = () =>
-    [...select.querySelectorAll("#static_select_popup button")].filter((el) =>
-      /^Option \w+$/.test(el.textContent),
-    );
-  await click(trigger);
+  const shown = () => selectRows(select).map((row) => row.textContent);
+  await click(search);
   await type(search, "bet");
-  assert.deepEqual([...new Set(shown().map((el) => el.textContent))], ["Option beta"]);
-  await click(shown().pop());
+  assert.deepEqual(shown(), ["Option betaEnter"]);
+  await click(selectRows(select)[0]);
   assert.equal(search.value, "");
   assert.match(select.textContent, /Option beta/);
   assert.deepEqual(actions[0].selected_option, opt("beta"));
   // reopening shows every option again
-  await click(trigger);
-  assert.equal(new Set(shown().map((el) => el.textContent)).size, 2);
+  await click(search);
+  assert.deepEqual(shown(), ["Option alpha", "Option beta"]);
 
-  // closing without a pick also drops the query
+  // closing without a pick keeps the choice, and the query for the next time it opens
   await type(search, "alp");
   await outside();
-  assert.equal(search.value, "");
   assert.match(select.textContent, /Option beta/);
+  await click(search);
+  assert.deepEqual(shown(), ["Option alphaEnter"]);
+  await outside();
 
   // multi-select keeps the query while open, then shows the committed selection on close
   const multi = container.querySelector("#days");
@@ -973,7 +966,7 @@ test("a pending confirm is dropped when the host removes the option or lowers th
 
   // static_select: same
   await click(container.querySelector("#single #static_select_dropdown_button"));
-  await click(container.querySelectorAll("#single #static_select_popup button")[1]);
+  await click(selectRows(container.querySelector("#single"))[1]);
   await rerender(props({ options: ["1"] }));
   await yes(container);
   assert.doesNotMatch(container.querySelector("#single").textContent, /Option 2/);
@@ -1026,7 +1019,7 @@ test("a blank input label falls back to the placeholder as the accessible name",
     blank({ type: "plain_text_input", action_id: "bare" }),
   ]);
   assert.match(out, /<input[^>]*aria-label="Why\?"/);
-  assert.match(out, /<button[^>]*aria-label="Pick a team"/);
+  assert.match(out, /<input[^>]*aria-label="Pick a team"/);
   assert.match(out, /<button[^>]*aria-label="Pick days"/);
   assert.match(out, /<input[^>]*aria-label="Write something"/);
   assert.doesNotMatch(out, /aria-label=" "/);
@@ -1122,7 +1115,7 @@ test("select option labels are literal plain text with no link inside the option
 
   const single = container.querySelector("#single");
   await click(single.querySelector("#static_select_dropdown_button"));
-  const button = single.querySelector("#static_select_popup button");
+  const button = selectRows(single)[0];
   assert.equal(button.textContent, literal);
   assert.equal(button.querySelector("a, button, input, strong, em, b, i"), null);
   await click(button);
@@ -1731,11 +1724,9 @@ test("cancelling a static-select confirm with the pointer returns focus to the t
     },
   ];
   const { container } = await mount(Message, messageProps(blocks));
-  const trigger = container.querySelector("#sel #static_select_dropdown_button");
+  const trigger = container.querySelector('#sel [role="combobox"]');
   await click(trigger);
-  const option = buttonByText(container, "Option x");
-  option.focus();
-  await click(option);
+  await click(rowByText(container, "Option x"));
   const no = buttonByText(container, "No");
   await act(async () => {
     no.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true }));
@@ -1831,10 +1822,11 @@ test("static_select shows a search field unless show_search_input is false", asy
     messageProps([input("b", select({ show_search_input: false, focus_on_load: true }))]),
   );
   assert.equal(field(container), null);
-  const trigger = container.querySelector("#s #static_select_dropdown_button");
+  const trigger = container.querySelector('#s [role="combobox"]');
   assert.equal(document.activeElement, trigger);
-  assert.equal(container.querySelectorAll("#s #static_select_popup button").length, 2);
-  await click(buttonByText(container, "Option y"));
+  await click(trigger);
+  assert.equal(selectRows(container).length, 2);
+  await click(rowByText(container, "Option y"));
   assert.match(container.querySelector("#s").textContent, /Option y/);
 });
 
@@ -1843,9 +1835,134 @@ test("removing a static_select's search field clears its query", async () => {
     messageProps([input("b", { type: "static_select", action_id: "s", options: [opt("x"), opt("y")], show_search_input })]);
   const { container, rerender } = await mount(Message, props(true));
   await type(container.querySelector('#s input[type="text"]'), "Option y");
-  assert.equal(container.querySelectorAll("#s #static_select_popup button").length, 1);
+  assert.equal(selectRows(container).length, 1);
   await rerender(props(false));
-  assert.equal(container.querySelectorAll("#s #static_select_popup button").length, 2);
+  assert.equal(selectRows(container).length, 2);
+});
+
+// ---- static_select, as observed in Slack's web client -------------------------------------
+
+const channels = [
+  "Announcements",
+  "Book club",
+  "Career advice",
+  "Customer stories",
+  "Product updates",
+  "Random",
+].map((label) => ({ text: text(label), value: label }));
+const mountSelect = async (extra) => {
+  const actions = [];
+  const element = { type: "static_select", action_id: "s", placeholder: text("Choose"), ...extra };
+  const { container } = await mount(
+    Message,
+    messageProps([input("b", element)], {
+      hooks: { onAction: (a) => actions.push(a.selected_option.value) },
+    }),
+  );
+  const root = container.querySelector("#s");
+  return {
+    root,
+    actions,
+    control: root.querySelector('[role="combobox"]'),
+    active: () => root.querySelector("[data-active]")?.textContent,
+    rows: () => selectRows(root).map((row) => row.textContent),
+  };
+};
+
+test("static_select search matches the start of any word, in any case and in order", async () => {
+  const { root, control, rows, active, actions } = await mountSelect({ options: channels });
+  await type(control, "c");
+  assert.deepEqual(rows(), ["Book clubEnter", "Career advice", "Customer stories"]);
+  await type(control, "UP");
+  assert.deepEqual(rows(), ["Product updatesEnter"]);
+  await type(control, "ook");
+  assert.deepEqual(rows(), []);
+  assert.match(root.textContent, /Nothing could be found\./);
+  await keydown(control, "Enter");
+  assert.deepEqual(actions, [], "nothing to pick");
+
+  // the first Down turns the "Enter" hint into the highlight, on the same row
+  await type(control, "c");
+  await keydown(control, "ArrowDown");
+  assert.equal(active(), "Book club");
+  await keydown(control, "ArrowDown");
+  assert.equal(active(), "Career advice");
+  await keydown(control, "Enter");
+  assert.deepEqual(actions, ["Career advice"]);
+});
+
+test("static_select search: emptying a typed query drops the choice, opening alone does not", async () => {
+  const { root, control, rows } = await mountSelect({
+    options: channels,
+    initial_option: channels[1],
+  });
+  await click(control);
+  assert.equal(control.placeholder, "Choose");
+  await keydown(control, "Escape");
+  assert.match(root.textContent, /Book club/);
+  await type(control, "r");
+  await type(control, "");
+  await keydown(control, "Escape");
+  assert.equal(root.textContent, "");
+  assert.equal(control.placeholder, "Choose");
+  await click(control);
+  assert.equal(rows().length, channels.length);
+  assert.equal(root.querySelector('[aria-selected="true"]'), null);
+});
+
+test("static_select without search jumps by letter, stops at the ends and picks with Space or Tab", async () => {
+  const { root, control, active, actions } = await mountSelect({
+    options: channels,
+    show_search_input: false,
+  });
+  assert.equal(root.textContent, "--Choose--");
+  await keydown(control, "p");
+  assert.equal(active(), "Product updates");
+  await keydown(control, "End");
+  await keydown(control, "ArrowDown");
+  assert.equal(active(), "Random");
+  await keydown(control, "Home");
+  await keydown(control, "ArrowUp");
+  assert.equal(active(), "Announcements");
+  await keydown(control, "Escape");
+
+  // letters typed quickly add up; one that starts no label goes to the next label after it
+  await keydown(control, "c");
+  assert.equal(active(), "Career advice");
+  await keydown(control, "u");
+  assert.equal(active(), "Customer stories");
+  await keydown(control, "Escape");
+  await keydown(control, "h");
+  assert.equal(active(), "Product updates");
+  await keydown(control, " ");
+  assert.equal(root.textContent, "Product updates");
+
+  // the menu opens on the choice, and Tab takes the highlighted row along
+  await keydown(control, "Enter");
+  assert.equal(active(), "Product updates");
+  await keydown(control, "ArrowUp");
+  await keydown(control, "Tab");
+  assert.equal(root.querySelector('[role="listbox"]'), null);
+  assert.deepEqual(actions, ["Product updates", "Customer stories"]);
+});
+
+test("static_select groups keep their headers while filtering and only options can be highlighted", async () => {
+  const option_groups = [
+    { label: text("Community"), options: channels.slice(0, 2) },
+    { label: text("Product"), options: channels.slice(4) },
+  ];
+  const { root, control, rows, active } = await mountSelect({ option_groups });
+  await click(control);
+  assert.equal(active(), "Announcements");
+  assert.equal(root.querySelectorAll("hr").length, 1);
+  await keydown(control, "ArrowDown");
+  await keydown(control, "ArrowDown");
+  assert.equal(active(), "Product updates");
+  await type(control, "ran");
+  assert.deepEqual(rows(), ["RandomEnter"]);
+  assert.match(root.textContent, /Product/);
+  assert.doesNotMatch(root.textContent, /Community/);
+  assert.equal(root.querySelector("hr"), null);
 });
 
 // ---- review round 4 (1.6.1) -------------------------------------------------------------
@@ -2010,10 +2127,10 @@ test("select search and accessible names use the decoded text users see", async 
   ];
   const { container } = await mount(Modal, { ...modalProps(blocks), view: { title: text("A &amp; B"), blocks } });
   assert.equal(container.querySelector('[role="dialog"]').getAttribute("aria-label"), "A & B");
-  assert.equal(container.querySelector("#s #static_select_dropdown_button").getAttribute("aria-label"), "R&D team");
+  assert.equal(container.querySelector('#s [role="combobox"]').getAttribute("aria-label"), "R&D team");
   await click(container.querySelector("#s #static_select_dropdown_button"));
   await type(container.querySelector("#s input"), "R&D");
-  assert.ok(buttonByText(container, "R&D"));
+  assert.ok(rowByText(container, "R&DEnter"));
 });
 
 // ---- review round 8 (1.6.1) -------------------------------------------------------------
@@ -2102,7 +2219,7 @@ test("Escape closing an open menu does not also reach the host; a closed one lea
 
   for (const [open, inside] of [
     ['#more button[aria-label="More options"]', () => buttonByText(container, "Edit")],
-    ["#sel #static_select_dropdown_button", () => buttonByText(container, "Option x")],
+    ['#sel [role="combobox"]', () => container.querySelector('#sel [role="combobox"]')],
     ["#multi #static_select_dropdown_button", () => container.querySelector('#multi #static_select_popup input[type="checkbox"]')],
   ]) {
     await click(container.querySelector(open));
@@ -2110,7 +2227,7 @@ test("Escape closing an open menu does not also reach the host; a closed one lea
     assert.equal(reached.length, 0, open);
   }
   // with every popup closed, Escape is the host's
-  await escape(container.querySelector("#sel #static_select_dropdown_button"));
+  await escape(container.querySelector('#sel [role="combobox"]'));
   assert.deepEqual(reached, ["host"]);
 });
 
@@ -2125,7 +2242,7 @@ test("Tab out of an open popup closes it, so Escape is the host's again", async 
   const go = buttonByText(container, "Go");
   for (const [open, inside] of [
     ['#more button[aria-label="More options"]', () => buttonByText(container, "Edit")],
-    ["#sel #static_select_dropdown_button", () => buttonByText(container, "Option x")],
+    ['#sel [role="combobox"]', () => container.querySelector('#sel [role="combobox"]')],
     ["#multi #static_select_dropdown_button", () => container.querySelector('#multi #static_select_popup input[type="checkbox"]')],
   ]) {
     const trigger = container.querySelector(open);
@@ -2277,7 +2394,7 @@ test("select, radio and checkbox payloads carry only an option's known fields, n
   await click(label("Option 3"));
   await click(label("Option 4"));
   await click(container.querySelector("#s #static_select_dropdown_button"));
-  await click(buttonByText(container, "Option 1"));
+  await click(rowByText(container, "Option 1"));
   await click(buttonByText(container, "Send"));
 
   const clean = (v) => ({ text: text(`Option ${v}`), value: v });

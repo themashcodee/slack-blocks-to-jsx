@@ -48,7 +48,7 @@ test("pickers, input placeholders and carousel arrows centre without a translate
   const out = render([{ type: "actions", elements }, ...inputs, carousel]);
 
   assert.doesNotMatch(out, /translate-/);
-  assert.equal((out.match(/absolute right-1 inset-y-0 flex/g) || []).length, 10);
+  assert.equal((out.match(/absolute right-[12] inset-y-0 flex/g) || []).length, 10);
   assert.equal((out.match(/absolute left-2 inset-y-0 flex items-center/g) || []).length, 5);
 });
 
