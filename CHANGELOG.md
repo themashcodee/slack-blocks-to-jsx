@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.11.0...v1.11.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* stretch a static_select across its input block, as Slack does ([#170](https://github.com/themashcodee/slack-blocks-to-jsx/issues/170)) ([5ea1ca5](https://github.com/themashcodee/slack-blocks-to-jsx/commit/5ea1ca5bd747a39b123e7afa1086cd592ba719a2))
+
 ## [1.11.0](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.10.0...v1.11.0) (2026-12-22)
 
 
