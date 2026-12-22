@@ -125,6 +125,6 @@ export const Card = (props: CardProps) => {
     </div>
   );
 
-  // Slack's margins around a block and its card do not collapse: 20px between two cards.
-  return inCarousel ? card : <div className="my-1 py-2">{card}</div>;
+  // Padding rather than margin, so it doesn't collapse: Slack has 16px between two cards.
+  return inCarousel ? card : <div className="py-2">{card}</div>;
 };
