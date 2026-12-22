@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.2](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.11.1...v1.11.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* show Slack dates in the viewer's time zone without a hydration mismatch ([#172](https://github.com/themashcodee/slack-blocks-to-jsx/issues/172)) ([45f2ae9](https://github.com/themashcodee/slack-blocks-to-jsx/commit/45f2ae91611b3ea5857c54086f061ec06327f979))
+
 ## [1.11.1](https://github.com/themashcodee/slack-blocks-to-jsx/compare/v1.11.0...v1.11.1) (2026-12-22)
 
 
