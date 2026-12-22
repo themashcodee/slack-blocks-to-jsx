@@ -8,6 +8,7 @@ export * from "./safe_url";
 export * from "./sanitize_for_slack";
 export * from "./use_resettable_state";
 export * from "./use_instance_id";
+export * from "./use_mounted";
 export * from "./prevent_enter_submit";
 export * from "./dom";
 export * from "./slack_text";
