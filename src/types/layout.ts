@@ -1,4 +1,4 @@
-import { TextObject, SlackFileObject } from "./objects";
+import { TextObject, SlackFileObject, SlackIconObject } from "./objects";
 import {
   ButtonElement,
   CheckboxesElement,
@@ -732,7 +732,7 @@ export type CardBlock = {
    * * Docs: {@link https://docs.slack.dev/reference/block-kit/blocks/card-block/ View here}
    *
    * A ***card*** block is a rich container with a title, optional subtitle and body text,
-   * optional hero image and icon, and up to five action buttons. Cards can stand alone or be
+   * optional hero image and icon, and up to three action buttons. Cards can stand alone or be
    * nested inside a {@link CarouselBlock}.
    */
   type: "card";
@@ -759,11 +759,17 @@ export type CardBlock = {
    */
   hero_image?: CardImage;
   /**
-   * Small icon rendered next to the title (e.g. an app logo).
+   * Small icon rendered next to the title (e.g. an app logo). Use either ***icon*** or
+   * ***slack_icon***, not both.
    */
   icon?: CardImage;
   /**
-   * An array of up to 5 button elements. Rendered as a row of buttons below the card body.
+   * One of Slack's built-in icons, rendered in the same place as ***icon***.
+   */
+  slack_icon?: SlackIconObject;
+  /**
+   * An array of up to 3 button elements. Rendered as a right-aligned row below the card body, with
+   * a ***primary*** button last. With 3 buttons, a ***danger*** button moves to the far left.
    */
   actions?: ButtonElement[];
   /**

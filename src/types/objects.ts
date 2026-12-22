@@ -110,6 +110,19 @@ export type SlackFileObject = {
   id?: string;
 };
 
+/**
+ * One of Slack's built-in icons.
+ *
+ * * Docs: {@link https://docs.slack.dev/reference/block-kit/composition-objects/slack-icon-object View here}
+ */
+export type SlackIconObject = {
+  type: "icon";
+  /**
+   * The name of the icon, such as ***calendar*** or ***thumbs-up***. An unknown name renders nothing.
+   */
+  name: string;
+};
+
 export type TriggerObject = {
   /**
    * A link trigger URL. Must be associated with a valid trigger.
