@@ -147,7 +147,7 @@ const blocks: Block[] = [
 | Context Actions    | ✅ Full | Feedback buttons and icon buttons                            |
 | Markdown           | ✅ Full | Standard markdown with GFM (tables, task lists, code blocks) |
 | Alert              | ✅ Full | Status banner with info / warning / error / success levels   |
-| Card               | ✅ Full | Title, subtitle, body, image, icon, and action buttons       |
+| Card               | ✅ Full | Title, subtitle, body, subtext, image, icon, and action buttons |
 | Carousel           | ✅ Full | Horizontally-scrollable gallery of up to 10 cards            |
 | Container          | ✅ Full | Groups child blocks; title, icon, `width`, collapse/expand   |
 | Layout             | ✅ Full | Up to 3 side-by-side blocks per row; widths, grid lines      |
@@ -174,7 +174,7 @@ const blocks: Block[] = [
 
 | Element              | Status  | Notes                                                     |
 | -------------------- | ------- | --------------------------------------------------------- |
-| Static Select        | ✅ Full | Searchable dropdown with option groups and confirm dialog |
+| Static Select        | ✅ Full | Dropdown with option groups and confirm dialog, searchable unless `show_search_input` is `false` |
 | External Select      | ✅ Full | External data source select                               |
 | Users Select         | ✅ Full | User picker with search and confirm dialog                |
 | Conversations Select | ✅ Full | Conversation picker                                       |

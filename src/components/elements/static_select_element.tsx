@@ -20,8 +20,16 @@ type TextObjectProps = {
 };
 
 export const StaticSelectElement = (props: TextObjectProps) => {
-  const { action_id, options, confirm, focus_on_load, initial_option, option_groups, placeholder } =
-    props.data;
+  const {
+    action_id,
+    options,
+    confirm,
+    focus_on_load,
+    initial_option,
+    option_groups,
+    placeholder,
+    show_search_input = true,
+  } = props.data;
   const [visible, setVisible] = useState(focus_on_load ?? false);
   const [search, setSearch] = useState("");
   const initial_value = initial_option && "value" in initial_option ? initial_option.value : "";
@@ -31,10 +39,16 @@ export const StaticSelectElement = (props: TextObjectProps) => {
   const trigger_ref = useRef<HTMLButtonElement>(null);
   const search_ref = useRef<HTMLInputElement>(null);
 
-  // focus_on_load opens the popup (initial `visible`) and puts keyboard focus in its search field
+  // focus_on_load opens the popup (initial `visible`) and puts keyboard focus in its search field,
+  // or on the trigger when there is none
   useEffect(() => {
-    if (focus_on_load) search_ref.current?.focus();
+    if (focus_on_load) (search_ref.current ?? trigger_ref.current)?.focus();
   }, [focus_on_load]);
+
+  // A query typed before the host removed the search field would keep filtering with no way to clear it.
+  useEffect(() => {
+    if (!show_search_input) setSearch("");
+  }, [show_search_input]);
 
   useEffect(() => {
     // Containment, not ids: a mousedown on an option's text used to close the popup before the
@@ -152,19 +166,21 @@ export const StaticSelectElement = (props: TextObjectProps) => {
           }
         }}
       >
-        <input
-          ref={search_ref}
-          type="text"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.currentTarget.value);
-            setVisible(true);
-          }}
-          // Enter has no action here; never let it submit a host form
-          onKeyDown={preventEnterSubmit}
-          className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
-          aria-label={`Search ${name}`}
-        />
+        {show_search_input && (
+          <input
+            ref={search_ref}
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.currentTarget.value);
+              setVisible(true);
+            }}
+            // Enter has no action here; never let it submit a host form
+            onKeyDown={preventEnterSubmit}
+            className="w-full py-1 pr-7 focus:outline-none dark:bg-dark-bg-secondary dark:text-dark-text-primary"
+            aria-label={`Search ${name}`}
+          />
+        )}
 
         {!search && (
           <div
@@ -189,7 +205,11 @@ export const StaticSelectElement = (props: TextObjectProps) => {
 
         <button
           type="button"
-          className="absolute right-1 inset-y-0 flex justify-center items-center w-5 text-black-secondary dark:text-dark-text-secondary z-10"
+          className={merge_classes([
+            "absolute right-1 inset-y-0 flex items-center text-black-secondary dark:text-dark-text-secondary z-10",
+            // without a search field, the whole control opens the list
+            show_search_input ? "justify-center w-5" : "justify-end left-0 pr-1",
+          ])}
           id="static_select_dropdown_button"
           ref={trigger_ref}
           aria-label={name}
