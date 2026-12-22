@@ -1,5 +1,5 @@
-// Emoji interpolation in the `markdown` block — it renders through react-markdown
-// (not the mrkdwn parser) and previously showed `:shortcode:` as literal text.
+// Emoji interpolation in the `markdown` block — it has its own parser configuration
+// and previously showed `:shortcode:` as literal text.
 // These lock in parity with mrkdwn blocks: standard, aliases, skin tones, custom
 // emoji via hooks, and code-span exclusion. Run against the built dist/ via Node's
 // built-in runner (no test framework needed); CI builds before testing.
@@ -37,8 +37,7 @@ test("surrounding text and multiple emoji are preserved", () => {
 });
 
 test("shortcode aliases resolve via the fallback map", () => {
-  // `thumbsup` isn't a node-emoji name; it resolves through the library's
-  // missing-emoji map, exactly like it does in mrkdwn blocks.
+  // `thumbsup` is another name for `+1`, exactly like in mrkdwn blocks.
   assert.match(render(":thumbsup:"), /👍/);
 });
 

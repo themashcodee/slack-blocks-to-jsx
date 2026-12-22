@@ -8,15 +8,12 @@ export const parse: IParseInlineHookCreator<T, IToken, INode, IThis> = function 
     parse: (tokens) =>
       tokens.map((token) => {
         const nodePoints: ReadonlyArray<INodePoint> = api.getNodePoints();
-        const fullString = calcStringFromNodePoints(nodePoints, token.startIndex, token.endIndex);
-
-        const emojiPattern = /^:([a-zA-Z0-9_\-+']+):$/;
-        const match = emojiPattern.exec(fullString);
-
-        let value = fullString;
-
-        if (match) value = match[1] as string;
-
+        // match only yields `:name:`, so drop the colons
+        const value = calcStringFromNodePoints(
+          nodePoints,
+          token.startIndex + 1,
+          token.endIndex - 1,
+        );
         const node: INode = api.shouldReservePosition
           ? { type: SlackEmojiType, position: api.calcPosition(token), value }
           : { type: SlackEmojiType, value };

@@ -36,7 +36,7 @@ A React library that renders Slack Block Kit components as JSX with pixel-perfec
 - **Pixel-perfect rendering** - Matches Slack's native appearance
 - **Dark mode** - Built-in dark mode via `data-theme="dark"` attribute
 - **Rich text support** - Bold, italic, strikethrough, code, links, colors, and more
-- **Standard markdown block** - Renders standard markdown (tables, task lists, syntax highlighting) via `react-markdown`
+- **Standard markdown block** - Renders standard markdown (tables, task lists, code blocks) the way Slack does
 - **Interactive elements** - Buttons, select menus, date/time pickers, radio buttons, checkboxes, overflow menus, and more
 - **Confirm dialogs** - Built-in confirmation dialog support on interactive elements
 - **Mentions** - User, channel, and usergroup mentions with custom rendering
@@ -79,16 +79,9 @@ A plain `npm install slack-blocks-to-jsx` always gives you the stable `latest` v
 
 ### Next.js / SSR Setup
 
-Since `react-markdown` and `remark-gfm` are ESM-only packages, Next.js users need to add this to their `next.config.js` / `next.config.mjs`:
+No configuration is needed: the package has no dependencies besides React, and its components render on the server and hydrate in the browser.
 
-```js
-const nextConfig = {
-  experimental: {
-    esmExternals: "loose",
-  },
-  transpilePackages: ["slack-blocks-to-jsx", "react-markdown", "remark-gfm"],
-};
-```
+If you added `react-markdown` and `remark-gfm` to `transpilePackages`, or set `esmExternals: "loose"`, for an earlier version, you can remove them.
 
 ## Quick Start
 
@@ -834,7 +827,7 @@ Interactive elements (buttons, selects, checkboxes, etc.) render visually with b
 
 ### How does the Markdown block differ from Rich Text?
 
-The **Rich Text** block uses Slack's `mrkdwn` syntax (parsed internally). The **Markdown** block uses standard markdown (GitHub Flavored Markdown) and is rendered via `react-markdown` — it supports tables, task lists, code blocks with syntax highlighting, and more. The Markdown block is designed for AI/LLM output in Slack.
+The **Rich Text** block uses Slack's `mrkdwn` syntax (parsed internally). The **Markdown** block uses standard markdown (GitHub Flavored Markdown) and supports tables, task lists, code blocks, and more. Like Slack, it breaks the line at every newline, shows images as links, and leaves footnotes and HTML as typed. The Markdown block is designed for AI/LLM output in Slack.
 
 ## Contributing
 

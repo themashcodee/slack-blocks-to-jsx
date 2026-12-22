@@ -204,15 +204,11 @@ pnpm add slack-blocks-to-jsx
 }
 ```
 
-`.npmrc` enables `auto-install-peers=true`. Since v1.0.1, `react-markdown` and `remark-gfm` are **externalized**, so downstream bundlers (Next.js etc.) must be able to resolve them.
+`.npmrc` enables `auto-install-peers=true`.
 
 ### 2.3 Runtime dependencies
 
-| Package          | Version  | Purpose                                     |
-| ---------------- | -------- | ------------------------------------------- |
-| `node-emoji`     | `^2.1.3` | Convert `:emoji_name:` → unicode            |
-| `react-markdown` | `^9.1.0` | Renders the `markdown` block (standard GFM) |
-| `remark-gfm`     | `^4.0.1` | GFM plugin for the above                    |
+None. The markdown parser (`@yozora/*`, dev dependencies) is compiled into `dist/`, so nothing is installed besides the peers. `test/markdown_like_slack.test.mjs` holds this.
 
 ### 2.4 CSS import requirement
 
@@ -359,7 +355,7 @@ All block components live in `src/components/blocks/`. 17 block types are suppor
 | `context`  | `context.tsx`        | Up to 10 mixed text + image elements                                                                            |
 | `table`    | `table.tsx`          | `cells: Cell[][]`, optional `size`; cell alignment; bordered                                                    |
 | `data_table` | `data_table.tsx`   | `rows: DataTableCell[][]` (first row is the header), `caption`, `page_size?` (1-100, default 5), `row_header_column_index?` (default 0). Semantic `<table>` with `<caption>`, `th scope="col"` headers and a `th scope="row"` row header. Clicking a header sorts the body client-side (numeric when every body cell in the column is `raw_number`, else alphabetical; toggles asc/desc; resets to page 1). Prev/next pagination with an "X–Y of N" indicator, hidden for a single page. `raw_text`/`rich_text` cells reuse `TableCellContent` from `table.tsx`; `action_cell` renders `ButtonElement`. No filter UI. |
-| `markdown` | `markdown_block.tsx` | Renders **standard** GFM via `react-markdown` + `remark-gfm`; tables, task lists, code blocks, syntax highlight. Emoji shortcodes are interpolated by the `remarkSlackEmoji` plugin, reusing the same `<SlackEmoji>` component (and `hooks.emoji`) as the mrkdwn parser |
+| `markdown` | `markdown_block.tsx` | Renders **standard** markdown, parsed by `parseMarkdownBlock` (§8.2), as Slack does: every newline breaks the line, images are links to them, done tasks are struck, a quote in a quote joins the outer one, and footnotes, html, math and `~one~` show as typed. Emoji and mentions use the same components (and hooks) as the mrkdwn parser |
 
 ### 4.5 AI/workflow blocks
 
@@ -610,7 +606,7 @@ type UrlKind = "link" | "image" | "frame";
 type UrlTransform = (url: string, kind: UrlKind) => string | undefined;
 ```
 
-`Message` (and `Modal`) accept `urlTransform?: UrlTransform` and hand it to `GlobalProvider`, which wraps it to tolerate the `undefined`/`null`/`""` that optional block fields produce, so sinks call `urlTransform` unconditionally. Consumers who legitimately render `slack://` or `app://` wrap `safeUrl` rather than replacing it. The markdown block passes the same function to react-markdown's own `urlTransform` prop so markdown links and images follow the one allowlist. The video iframe writes `src` after the `iframeProps` spread so the spread cannot reintroduce an unfiltered URL. Tests: `test/url_safety.test.mjs`.
+`Message` (and `Modal`) accept `urlTransform?: UrlTransform` and hand it to `GlobalProvider`, which wraps it to tolerate the `undefined`/`null`/`""` that optional block fields produce, so sinks call `urlTransform` unconditionally. Consumers who legitimately render `slack://` or `app://` wrap `safeUrl` rather than replacing it. The markdown block's links, references and images all go through its `renderLink`, so they follow the one allowlist. The video iframe writes `src` after the `iframeProps` spread so the spread cannot reintroduce an unfiltered URL. Tests: `test/url_safety.test.mjs`.
 
 `button` and `overflow` are the non-attribute sinks: without `hooks.onAction` they call `window.open` only with a URL that passed `urlTransform(url, "link")` (§7.5).
 
@@ -669,7 +665,14 @@ Message → GlobalProvider → for each block:
 
 ### 8.2 Markdown parser
 
-Folder: `src/utils/markdown_parser/`. Built on `@yozora/parser` with six custom Slack-specific tokenizers so Slack mrkdwn renders correctly.
+Folder: `src/utils/markdown_parser/`. Built on `@yozora/core-parser`. `parsers.ts` holds two configurations, and each mounts only the syntax Slack itself supports, so the rest shows as typed and stays out of the bundle:
+
+- `createMrkdwnParser` (used by `parser.tsx`): quotes, code, links, emphasis and the six Slack tokenizers below. No headings, lists, tables, rules, images or indented code. Only `&amp;`, `&lt;` and `&gt;` are decoded.
+- `createMarkdownBlockParser` (used by `markdown_block_parser.ts`): standard markdown plus Slack's mentions and emoji. Every HTML entity in `html_entities.ts` (§10.1) is decoded.
+
+Don't go back to `@yozora/parser`: it also claims math, admonitions, `import` lines and footnotes, which made that text disappear.
+
+`mrkdwn` text is converted before it is parsed:
 
 | Syntax         | Conversion                   |
 | -------------- | ---------------------------- |
@@ -684,15 +687,15 @@ Custom tokenizers (each has its own folder with `match.ts`, `parse.ts`, `tokeniz
 - `slack_user_mention` — `<@U123>` / `<@U123|name>`
 - `slack_channel_mention` — `<#C123>` / `<#C123|name>`
 - `slack_user_group_mention` — `<!subteam^G123>` / `<!subteam^G123|@name>`
-- `slack_broadcast` — `<!channel>`, `<!here>`, `<!everyone>`
+- `slack_broadcast` — `<!channel>`, `<!here>`, `<!everyone>`. `mrkdwn` text has them as `@here` by then; a markdown block matches the escaped form only, since Slack leaves a bare `@here` there as text
 - `slack_date` — `<!date^ts^format|fallback>`. Rendered by `sub_elements/slack_date.tsx`, which rich_text `date` elements share. Text comes from `src/utils/slack_date_format.ts`, worded from real Slack. Until mounted (`useMounted`) it is absolute and in UTC, so server HTML hydrates in any time zone; then it switches to the viewer's zone and clock
-- `slack_emoji` — `:emoji_name:` including skin-tone variants
+- `slack_emoji` — `:emoji_name:` including skin-tone variants, which reach `hooks.emoji` as `{ name, skin_tone }`
 
 Output is `ReactNode` via the `elements/` and `sub_elements/` folders (Blockquote, Code, Paragraph + Delete, Emphasis, InlineCode, Link, Strong, Text, HTML, SlackUserMention, etc.).
 
 ### 8.3 Emoji parser
 
-Folder: `src/utils/emojis/`. `parser.ts` + `list.ts`. Handles `:emoji:` resolution and skin tone modifiers (1–6). Uses `node-emoji` at runtime.
+Folder: `src/utils/emojis/`. `parser.ts` + `list.ts`. `list.ts` is one string, a line per emoji (`👍 +1 thumbsup`), which compresses far better than an object and is read into a map on first use. Skin tones (2–6) are applied by rule rather than listed. An unknown name shows as `:name:`, like in Slack.
 
 ### 8.4 Composition objects
 
@@ -735,7 +738,9 @@ Input: `src/style.css`. Output: `dist/style.css` (~40 KB).
 
 ### 10.1 tsup config
 
-`tsup.config.ts` compiles `src/index.ts` to CJS + ESM, generates `.d.ts`, minifies, and marks `react-markdown`, `remark-gfm`, `node-emoji` as external.
+`tsup.config.ts` compiles `src/index.ts` to CJS + ESM, generates `.d.ts`, and minifies. `html_entities.ts` is an esbuild plugin that cuts the parser's 2,125 HTML entities down to HTML 4's and the common HTML 5 ones (14 KB gzipped); add a name there if one is missing. It fails the build if the table moves.
+
+The whole library is 104 KB gzipped without React (1.11.x was 215 KB with its dependencies).
 
 ### 10.2 tsconfig
 
@@ -897,13 +902,14 @@ slack blocks to jsx library/
 │       ├── is_accessory_stacked.ts
 │       ├── merge_classes.ts
 │       ├── numbers.ts  slack_date_format.ts  use_mounted.ts
-│       ├── remark_slack_emoji.ts        # emoji rule for the markdown block (react-markdown/mdast)
 │       ├── safe_url.ts                   # URL scheme allowlist + UrlTransform types (see §7.4)
 │       ├── sanitize_for_slack.ts
 │       ├── use_resettable_state.ts       # state that resets when its initial value changes (§7.5)
 │       ├── emojis/{parser.ts, list.ts}
 │       └── markdown_parser/
 │           ├── parser.tsx   types.ts
+│           ├── parsers.ts                # the mrkdwn and markdown block configurations (§8.2)
+│           ├── markdown_block_parser.ts
 │           ├── elements/{blockquote.tsx, code.tsx, paragraph.tsx}
 │           ├── sub_elements/
 │           │   ├── delete.tsx  emphasis.tsx  html.tsx  inline_code.tsx
@@ -921,7 +927,7 @@ slack blocks to jsx library/
 ├── test/                                 # node --test suite, runs against dist/ (see §10.3)
 │   ├── container.test.mjs  data_visualization.test.mjs  markdown_emoji.test.mjs
 │   ├── rich_text_list.test.mjs  rich_text_section.test.mjs  url_safety.test.mjs
-│   ├── modal_and_actions.test.mjs
+│   ├── modal_and_actions.test.mjs  markdown_like_slack.test.mjs
 ├── test-blocks/                          # JSON fixtures (see Ch. 12, gitignored)
 ├── playground/                           # Contributor preview app (see Ch. 15, not in npm)
 │   ├── package.json  vite.config.ts  tsconfig.json  tsconfig.node.json
@@ -947,7 +953,7 @@ Rules worth knowing before making changes:
 4. **Dark mode:** use Tailwind `dark:` variants. Don't read `theme` prop directly in components; rely on the `data-theme` attribute and CSS.
 5. **Mentions:** never render raw `<@U123>` in components. Use the markdown parser so tokenizers and `hooks` fire.
 6. **Hooks over forking:** anything that needs host-app integration (routing, avatars, emoji catalog) should be exposed via the `hooks` prop, not hardcoded.
-7. **Externalization:** `react-markdown`, `remark-gfm`, `node-emoji` must stay external in tsup config — bundling them again will break Next.js ESM interop.
+7. **No runtime dependencies:** `dist/` imports only React. Compile anything new in, and check what it adds to the bundle first.
 8. **Accessibility:** preserve the `accessibility_label` prop on buttons; use semantic tags (button, a, input) — this mirrors Slack's own a11y posture.
 9. **Type-first:** every block/element addition requires a matching interface in `src/types/` before the component lands.
 10. **Releasing:** versioning + publishing is a single local command, `pnpm release` (see Ch. 11 / `RELEASING.md`). No changeset files are needed.
@@ -1054,3 +1060,4 @@ Add `view: { title, submit?, close? }` (plain_text objects) to preview the block
 | 2026-12-22 | Claude + Stephen | Added `slack_icon` to `CardBlock` (§4.6, §6.1) and put card buttons in Slack's order, right-aligned. |
 | 2026-12-22 | Claude + Stephen | Rebuilt both `static_select` controls from Slack's real rendering (§7.5): combobox and listbox with full keyboard support, Slack's sizes and colours in light and dark, word-start matching, type-to-jump. |
 | 2026-12-22 | Claude + Stephen | Slack dates hydrate cleanly and read as in Slack (§8.2): UTC and absolute until mounted (new `src/utils/use_mounted.ts`, shared with the header), then viewer-local. Ordinals, year left out within 182 days, lower-case relative days, `{ago}` thresholds and unknown-token fallback in new `src/utils/slack_date_format.ts`. rich_text `date` honours `url` and `fallback`. Tests: `test/slack_date.test.mjs`. |
+| 2026-12-22 | Claude + Stephen | Cut the bundle from 215 to 104 KB gzipped and dropped every runtime dependency: compact emoji table (§8.3), trimmed HTML entities (`html_entities.ts`, §10.1), and the markdown block drawn by the bundled parser instead of `react-markdown` (§4, §8.2). Both parsers now follow real Slack: unsupported syntax shows as typed instead of disappearing. Tests: `test/markdown_like_slack.test.mjs`. |
