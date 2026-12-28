@@ -753,6 +753,7 @@ test("picking after a partial search clears the query and shows the pick", async
   const blocks = [
     input("s", {
       type: "static_select",
+      show_search_input: true,
       action_id: "team",
       options: [opt("alpha"), opt("beta")],
     }),
@@ -1008,6 +1009,7 @@ test("a blank input label falls back to the placeholder as the accessible name",
       type: "static_select",
       action_id: "s",
       placeholder: text("Pick a team"),
+      show_search_input: true,
       options: [opt("x")],
     }),
     blank({
@@ -1801,7 +1803,7 @@ test("a removed option does not come back selected when the host restores it", a
 
 test("focus_on_load focuses select search fields and the first checkbox even when checked", async () => {
   for (const element of [
-    { type: "static_select", action_id: "f", options: [opt("a")], focus_on_load: true },
+    { type: "static_select", action_id: "f", options: [opt("a")], show_search_input: true, focus_on_load: true },
     { type: "multi_static_select", action_id: "f", options: [opt("a")], focus_on_load: true },
     { type: "checkboxes", action_id: "f", options: [opt("a")], initial_options: [opt("a")], focus_on_load: true },
   ]) {
@@ -1810,16 +1812,16 @@ test("focus_on_load focuses select search fields and the first checkbox even whe
   }
 });
 
-test("static_select shows a search field unless show_search_input is false", async () => {
+test("static_select shows a search field only when show_search_input is true", async () => {
   const select = (extra) => ({ type: "static_select", action_id: "s", options: [opt("x"), opt("y")], ...extra });
   const field = (c) => c.querySelector('#s input[type="text"]');
-  for (const extra of [{}, { show_search_input: true }]) {
-    const { container } = await mount(Message, messageProps([input("b", select(extra))]));
-    assert.ok(field(container), JSON.stringify(extra));
-  }
+  const searchable = await mount(Message, messageProps([input("b", select({ show_search_input: true }))]));
+  assert.ok(field(searchable.container));
+  const explicit = await mount(Message, messageProps([input("b", select({ show_search_input: false }))]));
+  assert.equal(field(explicit.container), null);
   const { container } = await mount(
     Message,
-    messageProps([input("b", select({ show_search_input: false, focus_on_load: true }))]),
+    messageProps([input("b", select({ focus_on_load: true }))]),
   );
   assert.equal(field(container), null);
   const trigger = container.querySelector('#s [role="combobox"]');
@@ -1870,7 +1872,7 @@ const mountSelect = async (extra) => {
 };
 
 test("static_select search matches the start of any word, in any case and in order", async () => {
-  const { root, control, rows, active, actions } = await mountSelect({ options: channels });
+  const { root, control, rows, active, actions } = await mountSelect({ options: channels, show_search_input: true });
   await type(control, "c");
   assert.deepEqual(rows(), ["Book clubEnter", "Career advice", "Customer stories"]);
   await type(control, "UP");
@@ -1894,6 +1896,7 @@ test("static_select search matches the start of any word, in any case and in ord
 test("static_select search: emptying a typed query drops the choice, opening alone does not", async () => {
   const { root, control, rows } = await mountSelect({
     options: channels,
+    show_search_input: true,
     initial_option: channels[1],
   });
   await click(control);
@@ -1951,7 +1954,7 @@ test("static_select groups keep their headers while filtering and only options c
     { label: text("Community"), options: channels.slice(0, 2) },
     { label: text("Product"), options: channels.slice(4) },
   ];
-  const { root, control, rows, active } = await mountSelect({ option_groups });
+  const { root, control, rows, active } = await mountSelect({ option_groups, show_search_input: true });
   await click(control);
   assert.equal(active(), "Announcements");
   assert.equal(root.querySelectorAll("hr").length, 1);
@@ -2121,7 +2124,7 @@ test("the confirm dialog focuses its own cancel button even if a link hook rende
 test("select search and accessible names use the decoded text users see", async () => {
   const blocks = [
     {
-      ...input("b", { type: "static_select", action_id: "s", options: [{ text: text("R&amp;D"), value: "rd" }, opt("x")] }),
+      ...input("b", { type: "static_select", action_id: "s", options: [{ text: text("R&amp;D"), value: "rd" }, opt("x")], show_search_input: true }),
       label: text("R&amp;D team"),
     },
   ];

@@ -60,8 +60,8 @@ const Chevron = ({ className }: { className: string }) => (
 );
 
 /**
- * Slack draws two different controls: a searchable text input, and with `show_search_input: false`
- * a plain button-like box. They share one menu. Focus stays on the control the whole time and the
+ * Slack draws two different controls: a plain button-like box, and with `show_search_input: true`
+ * a searchable text input. They share one menu. Focus stays on the control the whole time and the
  * highlighted row is only pointed at (`aria-activedescendant`), as in Slack.
  */
 export const StaticSelectElement = (props: TextObjectProps) => {
@@ -73,7 +73,7 @@ export const StaticSelectElement = (props: TextObjectProps) => {
     initial_option,
     option_groups,
     placeholder,
-    show_search_input: searchable = true,
+    show_search_input: searchable = false,
   } = props.data;
   const [visible, setVisible] = useState(false);
   const [search, setSearch] = useState("");
