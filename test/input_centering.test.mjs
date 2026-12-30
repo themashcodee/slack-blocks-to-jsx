@@ -19,7 +19,7 @@ const text = (t) => ({ type: "plain_text", text: t });
 const option = { text: text("One"), value: "1" };
 
 const elements = [
-  { type: "static_select", action_id: "a", placeholder: text("Static"), options: [option] },
+  { type: "static_select", action_id: "a", placeholder: text("Static"), options: [option], show_search_input: true },
   { type: "multi_static_select", action_id: "b", placeholder: text("Multi"), options: [option] },
   { type: "users_select", action_id: "c", placeholder: text("Users") },
   { type: "multi_users_select", action_id: "d", placeholder: text("Multi users") },

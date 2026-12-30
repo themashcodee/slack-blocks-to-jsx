@@ -419,7 +419,7 @@ All element components live in `src/components/elements/`. The dispatcher is `ge
 
 | Element                | File                               | Notes                                                                        |
 | ---------------------- | ---------------------------------- | ---------------------------------------------------------------------------- |
-| `static_select`        | `static_select_element.tsx`        | `options[]` or `option_groups[]`, `initial_option`, `placeholder`, `confirm`, `show_search_input` (omitted = shown) |
+| `static_select`        | `static_select_element.tsx`        | `options[]` or `option_groups[]`, `initial_option`, `placeholder`, `confirm`, `show_search_input` (omitted = no search) |
 | `external_select`      | `external_select_element.tsx`      | `min_query_length`                                                           |
 | `users_select`         | `users_select_element.tsx`         | `initial_user`                                                               |
 | `conversations_select` | `conversations_select_element.tsx` | `filter`, `default_to_current_conversation`                                  |
@@ -1061,3 +1061,4 @@ Add `view: { title, submit?, close? }` (plain_text objects) to preview the block
 | 2026-12-22 | Claude + Stephen | Rebuilt both `static_select` controls from Slack's real rendering (§7.5): combobox and listbox with full keyboard support, Slack's sizes and colours in light and dark, word-start matching, type-to-jump. |
 | 2026-12-22 | Claude + Stephen | Slack dates hydrate cleanly and read as in Slack (§8.2): UTC and absolute until mounted (new `src/utils/use_mounted.ts`, shared with the header), then viewer-local. Ordinals, year left out within 182 days, lower-case relative days, `{ago}` thresholds and unknown-token fallback in new `src/utils/slack_date_format.ts`. rich_text `date` honours `url` and `fallback`. Tests: `test/slack_date.test.mjs`. |
 | 2026-12-22 | Claude + Stephen | Cut the bundle from 215 to 104 KB gzipped and dropped every runtime dependency: compact emoji table (§8.3), trimmed HTML entities (`html_entities.ts`, §10.1), and the markdown block drawn by the bundled parser instead of `react-markdown` (§4, §8.2). Both parsers now follow real Slack: unsupported syntax shows as typed instead of disappearing. Tests: `test/markdown_like_slack.test.mjs`. |
+| 2026-12-28 | Claude + Stephen | `static_select` without `show_search_input` draws the plain control (§5.2), matching the default Slack finishes rolling out on 2027-01-20. Release only after that date. |

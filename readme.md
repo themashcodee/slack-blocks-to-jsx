@@ -167,7 +167,7 @@ const blocks: Block[] = [
 
 | Element              | Status  | Notes                                                     |
 | -------------------- | ------- | --------------------------------------------------------- |
-| Static Select        | ✅ Full | Dropdown with option groups and confirm dialog, searchable unless `show_search_input` is `false` |
+| Static Select        | ✅ Full | Dropdown with option groups and confirm dialog, searchable when `show_search_input` is `true` |
 | External Select      | ✅ Full | External data source select                               |
 | Users Select         | ✅ Full | User picker with search and confirm dialog                |
 | Conversations Select | ✅ Full | Conversation picker                                       |

@@ -488,7 +488,7 @@ export type StaticSelectElement = {
    */
   placeholder?: TextObject<"plain_text">;
   /**
-   * Whether the menu has a search input that filters the options. Slack shows one when the field is omitted, until it {@link https://docs.slack.dev/changelog/2026/12/16/static-select-search-input changes that default} between January 13 and 20, 2027. Defaults to ***true*** here.
+   * Whether the menu has a search input that filters the options. Defaults to ***false***, as in Slack since {@link https://docs.slack.dev/changelog/2026/12/16/static-select-search-input January 2027}.
    */
   show_search_input?: boolean;
 };
